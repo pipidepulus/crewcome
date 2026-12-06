@@ -1,0 +1,33 @@
+flowchart TB
+    subgraph Surfaces["User Surfaces"]
+        ADM["Office Admin — Desktop CRM (/admin)<br/>Multi-Project, Maps, Rates, Exports, US Material Quotes"]
+        SUP["Jobsite Supervisor — Field App (/supervisor)<br/>1 per Project: Punch Approvals, LH Allocation, Map Validation"]
+        WRK["Field Worker — Mobile PWA (/field)<br/>Clock In/Out + Production + On-Demand GPS"]
+    end
+
+    subgraph Vercel["Vercel Serverless (Next.js 16)"]
+        PX["proxy.ts (Clerk Auth & Role Routing)"]
+        API["/api/v1/* Route Handlers"]
+        GEO["Geo Service (Turf.js)"]
+        AGT["AI Orchestrator (Responses API)"]
+        US["US Supplier Adapters"]
+    end
+
+    subgraph Cloud["Managed Services"]
+        CLK["Clerk (Single Company Org + RBAC)"]
+        MDB["MongoDB Atlas (2dsphere, ACID Tx, MaterialQuotes)"]
+        GW["Vercel AI Gateway (BYOK -> gpt-6-luna / gpt-6-sol)"]
+        EXT["USA Suppliers & Takeoff<br/>(EstimationPro, SerpApi Home Depot, Zinc MCP, macalc MCP)"]
+    end
+
+    ADM --> PX
+    SUP --> PX
+    WRK --> PX
+    PX --> CLK
+    PX --> API
+    API --> GEO
+    API --> MDB
+    API --> AGT
+    AGT --> GW
+    AGT --> US
+    US --> EXT

@@ -1,0 +1,27 @@
+flowchart TB
+    subgraph Office["Office Desktop CRM (/admin) — Role: admin"]
+        A1["Create & Configure Multiple Projects"]
+        A2["Draw GeoJSON Perimeter & Sub-Zones on MapLibre"]
+        A3["Assign 1 Supervisor + Workers per Project"]
+        A4["Set Direct Hourly Labor Rates (USD)"]
+        A5["Cross-Project Reports & External System Exports (CSV/JSON/Webhook)"]
+        A6["Optional Deep Executive Audit (GPT-6-SOL)"]
+        A7["Review US Material Quotes"]
+    end
+
+    subgraph Site["Jobsite Field App (/supervisor) — Role: supervisor (1 per Project)"]
+        S1["Scoped Strictly to Assigned Project(s) — Zero Admin/Cross-Project Controls"]
+        S2["Inspect Worker GPS Pins on Jobsite Map"]
+        S3["Approve/Adjust Attendance; Preserve Raw Punches"]
+        S4["Allocate Approved Daily Hours to Work Packages"]
+        S5["Validate Production Quantities"]
+    end
+
+    subgraph Worker["Worker Phone PWA (/field) — Role: worker"]
+        W1["Clock In / Out with On-Demand GPS"]
+        W2["Submit Production Report + Photo / AI Voice Note"]
+        W3["Offline Queue (IndexedDB) for Weak Site Signal"]
+    end
+
+    Office -->|"Configures & Assigns"| Site
+    Site -->|"Validates Field Work"| Worker

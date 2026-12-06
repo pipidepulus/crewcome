@@ -1,0 +1,19 @@
+sequenceDiagram
+    actor Worker as Worker Phone (/field)
+    participant PWA as PWA Client (IndexedDB + Turf.js)
+    participant API as /api/v1/attendance or /reports
+    participant Geo as Geo Validator (Turf.js + 2dsphere)
+    participant DB as MongoDB Atlas
+
+    Worker->>PWA: Tap Clock-In / Log Production (+ optional photo or AI note)
+    PWA->>Worker: Request one-time GPS (enableHighAccuracy: true)
+    Worker-->>PWA: lat, lng, accuracyMeters, deviceCapturedAt
+    Note over PWA: If offline, queue in IndexedDB preserving original timestamp & GPS
+    PWA->>API: POST payload + raw GPS telemetry
+    API->>Geo: Validate against Project perimeter & sub-zone polygons
+    Note over Geo: Evaluate accuracy and perimeter independently
+    Geo-->>API: Primary status + all applicable flags + matchedZoneId
+    Note over API: Low accuracy and outside perimeter are allowed and flagged; note is optional
+    API->>DB: Save immutable raw record + geofenceAudit
+    DB-->>API: 201 Created
+    API-->>PWA: Render Green / Amber / Red badge

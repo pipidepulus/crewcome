@@ -1,0 +1,13 @@
+flowchart LR
+    REQ["Office Admin Quote Request (/admin/quotes)<br/>(Project + Work Package + US ZIP + Scope)"] --> LUNA["Material Quoting Agent<br/>(gpt-6-luna | Responses API)"]
+    LUNA -->|1. Calculate quantities| MC["macalc MCP<br/>(Concrete, Rebar, Roof, Paint takeoff)"]
+    LUNA -->|2. Query US pricing and benchmarks| PROV["US MaterialPricingProvider Router"]
+    PROV --> EP["EstimationPro API<br/>(US Trade Benchmarks)"]
+    PROV --> SHD["SerpApi Home Depot US<br/>(Live Retail SKUs)"]
+    PROV --> ZNC["Zinc MCP<br/>(Home Depot / Lowes US)"]
+    MC --> DRAFT["Structured Quote Draft (Zod)<br/>Line items + USD Prices + Source + Timestamp"]
+    EP --> DRAFT
+    SHD --> DRAFT
+    ZNC --> DRAFT
+    DRAFT --> REV["Office Admin Reviews & Confirms"]
+    REV -->|Persist quote only| MDB["MongoDB: material_quotes<br/>(Non-binding snapshot; no price catalog stored)"]
