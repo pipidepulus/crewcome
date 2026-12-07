@@ -58,7 +58,7 @@ sequenceDiagram
     API->>Geo: Validate against Project perimeter & sub-zone polygons
     Note over Geo: Evaluate accuracy and perimeter independently
     Geo-->>API: Primary status + all applicable flags + matchedZoneId
-    Note over API: Low accuracy and outside perimeter are allowed and flagged; note is optional
+    Note over API: Allow and flag low accuracy, outside perimeter, or both; note is optional
     API->>DB: Save immutable raw record + geofenceAudit
     DB-->>API: 201 Created
     API-->>PWA: Render Green / Amber / Red badge
