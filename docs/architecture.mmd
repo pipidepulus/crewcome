@@ -16,8 +16,8 @@ flowchart TB
     subgraph Cloud["Managed Services"]
         CLK["Clerk (Single Company Org + RBAC)"]
         MDB["MongoDB Atlas (2dsphere, ACID Tx, MaterialQuotes)"]
-        GW["Vercel AI Gateway (BYOK -> gpt-6-luna / gpt-6-sol)"]
-        EXT["USA Suppliers & Takeoff<br/>(EstimationPro, SerpApi Home Depot, Zinc MCP, macalc MCP)"]
+        GW["Vercel AI Gateway (BYOK -> gpt-6-luna)"]
+        EXT["USA Suppliers<br/>(EstimationPro, SerpApi Home Depot, Zinc MCP)"]
     end
 
     ADM --> PX

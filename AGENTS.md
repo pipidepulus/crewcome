@@ -19,8 +19,8 @@
 | Auth & RBAC | Clerk (`@clerk/nextjs` via Vercel Marketplace; single Org, roles: `admin`, `supervisor`, `worker`) |
 | Database & Spatial | MongoDB Atlas (Mongoose, GeoJSON + `2dsphere` indexes, ACID transactions) |
 | Maps & Geofencing | MapLibre GL JS + OpenFreeMap + GeoJSON + Turf.js |
-| AI Gateway & Models | Vercel AI Gateway (BYOK + OIDC) + OpenAI Responses API (`openai/gpt-6-luna`, escalation `openai/gpt-6-sol`) |
-| US Material Pricing (Admin only) | EstimationPro Free API, SerpApi Home Depot US, Zinc Hosted MCP (Home Depot/Lowe's), `macalc` MCP |
+| AI Gateway & Models | Vercel AI Gateway (BYOK + OIDC) + OpenAI Responses API (`openai/gpt-6-luna` only) |
+| US Material Pricing (Admin only) | EstimationPro Free API, SerpApi Home Depot US, Zinc Hosted MCP (Home Depot/Lowe's) |
 | UI & Charts | Tailwind CSS, shadcn/ui, TanStack Table, Recharts |
 | Testing & Evals | Vitest, Playwright, Promptfoo |
 
@@ -30,10 +30,11 @@
 
 | File | Contents |
 |---|---|
-| `docs/architecture.md` | System Mermaid diagrams, Vercel/Clerk/MongoDB setup, strict 3-role hierarchy, mobile PWA field behavior |
+| `docs/architecture.md`, `docs/architecture.mmd`, `docs/archetecture1.mmd`, `docs/architecture2.mmd`, `docs/architecture3.mmd` | System Mermaid diagrams, Vercel/Clerk/MongoDB setup, strict 3-role hierarchy, mobile PWA field behavior |
 | `docs/data-models.md` | TypeScript/Mongoose + Zod schemas (`Project`, `WorkPackage`, `AttendanceRecord`, `LaborAllocation`, `ProductionReport`, `MaterialQuote`, etc.) |
+| `docs/entity-relationships.md`, `docs/entity-relationships.mmd` | Logical entity relationships, embedded data, and unresolved relationship decisions; standalone Mermaid diagram |
 | `docs/ui-spec.md` | Route-by-route UI definitions for Desktop Admin CRM (`/admin`), Supervisor (`/supervisor`), Worker PWA (`/field`), and In-App Manual (`/manual`) |
-| `docs/ai-and-suppliers.md` | Code-first Responses API agents, `gpt-6-luna` prompts, `gpt-6-sol` activation rules, and USA-only material pricing connectors |
+| `docs/ai-and-suppliers.md` | Code-first Responses API agents, `gpt-6-luna` configuration, and USA-only material pricing connectors |
 | `docs/synthetic-demo.md` | 40,000 SF Warehouse seed specification: GeoJSON map polygons, sample GPS pins, hourly rates, daily actuals, and cost totals |
 
 ---

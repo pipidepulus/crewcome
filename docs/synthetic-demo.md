@@ -2,6 +2,10 @@
 
 All values below are synthetic test/demo placeholders (`isDemoSeed: true`), representing an active project in execution so users can inspect maps, attendance, productivity, and USD direct labor cost reports immediately.
 
+The exact seed geometry, users, and per-worker allocations remain to be defined.
+They must be reproducible and consistent with the quantities, hours, and costs
+below; do not present synthetic values as real-world evidence.
+
 ## Interactive Map Seed (GeoJSON)
 - **Site Perimeter**: Synthetic 40,000 SF rectangular warehouse pad + loading apron in a US industrial park (coordinates anchored as synthetic demo geometry, badged `DEMO SITE` in UI).
 - **8 GeoJSON Sub-Zones**: Mapped 1:1 to the 8 work packages (`subZoneId` on each `WorkPackage`):

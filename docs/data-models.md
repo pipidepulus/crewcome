@@ -1,5 +1,8 @@
 # Domain Data Structures (MongoDB + Mongoose + Zod)
 
+See [Entity Relationships](entity-relationships.md) for diagrams of the
+document references, embedded data, and unresolved relationship decisions.
+
 ## Strict Role Rules
 
 - **Office administrator (`admin`)**: Uses `/admin` to manage multiple projects,
@@ -198,7 +201,7 @@ export interface MaterialQuote {
   workPackageId?: string;
   requestedByUserId: string;
   usZipCode: string;
-  providerSources: Array<"estimationpro" | "serpapi_homedepot" | "zinc_mcp" | "macalc_mcp">;
+  providerSources: Array<"estimationpro" | "serpapi_homedepot" | "zinc_mcp">;
   lineItems: Array<{
     description: string;
     quantity: number;
@@ -237,3 +240,19 @@ but cannot exceed 50 meters, so every submission above 50 meters is flagged.
 
 For offline submissions, `deviceCapturedAt` is preserved from the device and
 `serverReceivedAt` is assigned by the server when the queued submission is received.
+
+## Open model and reconciliation questions
+
+These are not yet decisions or implemented guarantees:
+
+- Define the project's time-zone source and daylight-saving behavior for
+  jobsite-local `workDate`.
+- Define how approved-hour changes reconcile transactionally with existing
+  allocations, as well as worker/date uniqueness and hour-rounding rules.
+  See [Entity Relationships](entity-relationships.md#decisions-still-to-define).
+- Define how historical labor costs retain the appropriate rate after project
+  rates change.
+- Define per-line supplier provenance and freshness in `MaterialQuote`,
+  including how a benchmark is distinguished from a retail price.
+- Define and verify how every write path enforces immutable raw punches and
+  GPS telemetry, approval audit history, references, validation, and indexes.

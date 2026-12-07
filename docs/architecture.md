@@ -21,8 +21,8 @@ flowchart TB
     subgraph Cloud["Managed Services"]
         CLK["Clerk (Single Company Org + RBAC)"]
         MDB["MongoDB Atlas (2dsphere, ACID Tx, MaterialQuotes)"]
-        GW["Vercel AI Gateway (BYOK -> gpt-6-luna / gpt-6-sol)"]
-        EXT["USA Suppliers & Takeoff<br/>(EstimationPro, SerpApi Home Depot, Zinc MCP, macalc MCP)"]
+        GW["Vercel AI Gateway (BYOK -> gpt-6-luna)"]
+        EXT["USA Suppliers<br/>(EstimationPro, SerpApi Home Depot, Zinc MCP)"]
     end
 
     ADM --> PX
@@ -102,12 +102,11 @@ crewcome/
 │   │       └── webhooks/clerk/      # Clerk user/org sync
 │   ├── agents/
 │   │   ├── client.ts                # Vercel AI Gateway BYOK client (/v1/responses)
-│   │   ├── router.ts                # Model selection & GPT-6-SOL escalation logic
 │   │   ├── prompts/                 # Versioned developer instructions (code-first)
 │   │   ├── tools/                   # Deterministic tools (MongoDB lookup, Turf geo, US supplier connectors)
 │   │   └── workflows/               # fieldTriageAgent, attendanceAuditorAgent, materialQuoteAgent, executiveExportAgent
 │   ├── integrations/
-│   │   └── us-suppliers/            # USA-only MaterialPricingProvider adapters (EstimationPro, SerpApi HomeDepot, Zinc MCP, macalc)
+│   │   └── us-suppliers/            # USA-only MaterialPricingProvider adapters (EstimationPro, SerpApi HomeDepot, Zinc MCP)
 │   ├── lib/
 │   │   ├── mongodb.ts               # Singleton Mongoose connection + attachDatabasePool
 │   │   ├── auth.ts                  # Clerk auth() + strict role & single-supervisor project guards
@@ -136,6 +135,25 @@ GPS and service workers require a secure context. `localhost` is considered secu
 on the device accessing it; testing from a phone against a computer over the network
 requires a secure origin, such as HTTPS. See [MDN's secure context guidance](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Secure_Contexts).
 
+## Open implementation questions
+
+Resolve these before implementing the affected behavior; the specifications do
+not yet define the answers:
+
+- Offline queue: retry deduplication, conflict resolution, local retention,
+  privacy, and handling of queued photos.
+- Clerk webhook: handling duplicate and out-of-order events after signature
+  verification.
+- Outbound export webhooks: destination validation, signing-key lifecycle,
+  retries, and audit details.
+- Demo seed: reproducible geometry, users, and worker allocations consistent
+  with the [synthetic demo](synthetic-demo.md).
+
+Before relying on implementation, verify role and project authorization at all
+user-facing handlers and actions, webhook signature verification, mobile secure
+contexts, domain invariants, provider access and terms, and AI output behavior.
+Keep the embedded diagrams and their standalone counterparts synchronized.
+
 ## Environment Variables (`.env.example`)
 
 These are planned configuration keys, not evidence that `.env.example` already exists.
@@ -148,12 +166,9 @@ CLERK_WEBHOOK_SECRET=whsec_...
 
 AI_GATEWAY_API_KEY=vck_...
 AI_PRIMARY_MODEL=openai/gpt-6-luna
-AI_ESCALATION_MODEL=openai/gpt-6-sol
-AI_ENABLE_SOL_ESCALATION=true
 
 ESTIMATIONPRO_API_BASE=https://estimationpro.ai/api/v1
 SERPAPI_API_KEY=...
 ZINC_MCP_URL=https://mcp.zinc.com/mcp
 ZINC_API_KEY=...
-MACALC_MCP_URL=https://macalculatriceenligne.com/api/mcp
 ```

@@ -4,16 +4,15 @@
 
 OpenAI self-serve fine-tuning, Agent Builder, and reusable platform prompts (`/v1/prompts`) are retired. All agent behavior lives in versioned TypeScript under `src/agents/` and is regression-tested with **Promptfoo** + **Vitest** under `evals/`.
 
-### Gateway & Model Routing (`src/agents/client.ts`, `src/agents/router.ts`)
+### Gateway & Model Configuration (`src/agents/client.ts`)
 - **Endpoint**: Vercel AI Gateway (`https://ai-gateway.vercel.sh/v1/responses`) using **BYOK** (single OpenAI key configured in Vercel AI Gateway; OIDC auth in production).
-- **Default Model (`openai/gpt-6-luna`)**:
-  - Used for Worker (`/field`) note/photo extraction, Supervisor (`/supervisor`) anomaly summaries, and standard Admin US material quote assembly (`text.format: json_schema, strict: true`).
+- **Only Model (`openai/gpt-6-luna`)**:
+  - Used for Worker (`/field`) note/photo extraction, Supervisor (`/supervisor`) anomaly summaries, and all Admin AI workflows, including material quotes and executive audits (`text.format: json_schema, strict: true` for quote assembly).
   - `reasoning.effort`: `"none"` or `"low"` for fast extraction; `"medium"` for quoting.
-- **How `openai/gpt-6-sol` is Activated**:
-  - Uses the **exact same BYOK key and Responses API endpoint**, switching `model` to `"openai/gpt-6-sol"` when **both** `AI_ENABLE_SOL_ESCALATION=true` and `user.role === "admin"` hold, under any of 3 triggers:
-    1. **Manual Admin Trigger**: Office Admin clicks **"Run Deep Executive Audit (GPT-6-Sol)"** in `/admin/projects/[id]` or `/admin/exports`.
-    2. **Complexity Threshold**: Cross-project audit/export payload exceeds `500` records.
-    3. **Confidence / Schema Fallback**: `gpt-6-luna` returns `confidence < 0.70` or fails Zod validation after 1 retry on an Admin workflow.
+- Do not switch to another model for complex workloads, low confidence, or
+  invalid output. Flag low-confidence results for human review. If output fails
+  Zod validation after one retry, report the failure instead of presenting it
+  as a valid result.
 
 ## Workflow Agents
 
@@ -25,11 +24,79 @@ OpenAI self-serve fine-tuning, Agent Builder, and reusable platform prompts (`/v
    - Input: Daily `AttendanceRecord[]`, `LaborAllocation[]`, and `ProductionReport[]`.
    - Output: Advisory anomaly list (`MISSING_CHECKOUT`, `LOW_GPS_ACCURACY`, `OUTSIDE_PERIMETER`, `HIGH_UNALLOCATED_LH`). Never auto-approves records.
 3. **US Material Quoting Agent (`materialQuoteAgent` — Admin Only)**:
-   - Uses tool calling against `src/integrations/us-suppliers/` to calculate takeoff quantities and fetch USD pricing or cost benchmarks, returning a non-binding `MaterialQuote` draft for Admin review.
+   - Extracts the requested scope and inputs, calls deterministic application functions to calculate quantities and costs, and uses `src/integrations/us-suppliers/` to fetch USD prices or cost benchmarks. It returns a non-binding `MaterialQuote` draft for Admin review.
+
+## Material quantity and quote calculations
+
+These are specifications for future application functions, not an implemented
+calculator. The agent identifies the requested materials, dimensions, and
+units from the admin's input; it must not rely on model-generated arithmetic.
+The application validates inputs and executes the calculations. The admin
+reviews the inputs, quantities, units, sources, and resulting draft before
+confirming a quote.
+
+### Inputs and quantities
+
+- Accept a directly supplied material quantity or calculate it from explicitly
+  supplied measurements. Dimensions and quantities must be finite and positive;
+  discrete item counts must be whole numbers. Reject incompatible or missing
+  units and ask the admin for missing information rather than inventing it.
+- Convert dimensions to consistent units before calculating: 12 inches = 1 foot
+  and 27 cubic feet = 1 cubic yard. Preserve the underlying calculation precision;
+  display quantities rounded to four decimal places when necessary.
+- For a rectangular area, calculate `length (ft) × width (ft)` in SF. For a
+  rectangular volume, calculate `length (ft) × width (ft) × thickness (ft) ÷ 27`
+  in CY. For length, convert the supplied measurement to LF. For discrete
+  items, use the supplied count in EA.
+- For ST, use a supplied weight or calculate weight from a supplied quantity and
+  a compatible, explicitly provided weight per unit; 1 ST = 2,000 pounds.
+  Never infer weight from area, volume, or length without the necessary
+  material-specific data.
+- Apply waste only when the admin supplies a percentage: multiply the base
+  quantity by `1 + wastePercent / 100`. Show the percentage and adjusted
+  quantity; do not assume a material-specific waste factor or mix design.
+- Only use formulas supported by the supplied geometry and material data. If a
+  calculation needs further details, present those requirements to the admin;
+  do not generate a complete-looking quote from guessed dimensions or factors.
+
+### Pricing and review
+
+- Match each calculated quantity to the supplier's price unit. When a product
+  is sold in whole packages and the package coverage or quantity is known,
+  calculate packages as `ceiling(requiredQuantity ÷ quantityPerPackage)`.
+  Otherwise do not assume a conversion or package size; request the missing
+  data. For products sold in divisible units, use the compatible calculated
+  quantity without rounding up to a whole unit.
+- Calculate each line's extended USD price as the price per sale unit multiplied
+  by its required sale quantity, rounded to the nearest cent using half-up
+  rounding. Calculate the quote total by summing the rounded line totals. Use
+  decimal-safe arithmetic; do not combine unlike quantity units.
+- Show the quantity, sale unit, unit price, line total, supplier, and price
+  source in the draft. A cost benchmark must be labeled as such. Show unavailable
+  sources and missing inputs instead of inventing prices or quantities. The
+  existing `MaterialQuote` stores the confirmed line items and total; it is a
+  non-binding snapshot and does not place an order.
+
+### Examples for implementation tests
+
+| Input | Expected result |
+|---|---|
+| Rectangular slab: 40 ft × 20 ft × 6 in | 400 cubic feet, or 14.8148 CY displayed |
+| 320 SF of coverage, 10% waste, 20 SF per whole package, $25.49 per package | 352 SF required; 18 packages; $458.82 line total |
+| 4,000 lb of a material | 2 ST |
+
+These examples verify arithmetic and unit handling, not structural design or
+the suitability of a material for a particular project.
 
 ## USA-Only Material Pricing & Takeoff Connectors (`src/integrations/us-suppliers/`)
 
 MongoDB **never** stores a massive material price catalog. Providers are queried on demand (with optional short-lived 1h HTTP response cache), and **only confirmed `MaterialQuote` snapshots** are saved to MongoDB. Retail prices and cost benchmarks must be identified by source and freshness; a benchmark is not necessarily a live retail price.
+
+For each quote request, consult all documented pricing sources: EstimationPro,
+SerpApi Home Depot US, and Zinc Hosted MCP. If a source cannot be queried
+because of its terms, quota, or availability, identify it as unavailable rather
+than silently omitting it.
+These connections are for non-binding quotes only, not purchases.
 
 Verify provider availability, terms, and commercial licensing before integration.
 [EstimationPro's API documentation](https://estimationpro.ai/tools/api) states that its
@@ -39,10 +106,77 @@ not the response's `meta.updated` value, indicates the item's freshness.
 
 | Connector | Endpoint / Protocol | Cost / Auth | Role in Pipeline |
 |---|---|---|---|
-| **EstimationPro Free API** | `https://estimationpro.ai/api/v1` (`/costs`, `/trades`, `/multipliers`) | No API key; non-commercial use with attribution (100 req/day shared) | US trade cost benchmarks + state/metro multipliers |
-| **SerpApi Home Depot US** | `https://serpapi.com/search?engine=home_depot` & SerpApi MCP | Free tier (250 searches/mo; 1h cached queries free) | Live Home Depot US retail SKU prices, store availability by `usZipCode` |
+| **EstimationPro Free API** | `https://estimationpro.ai/api/v1` (`/costs`, `/trades`, `/multipliers`) | No API key; non-commercial use with attribution; 100 requests/day per IP shared across these endpoints | US trade cost benchmarks + state/metro multipliers |
+| **SerpApi Home Depot US** | `https://serpapi.com/search?engine=home_depot` & SerpApi MCP | Free tier: 250 searches/month; cached searches do not count | Live Home Depot US retail SKU prices, store availability by `usZipCode` |
 | **Zinc Hosted MCP** | `https://mcp.zinc.com/mcp` | API Key; expose read/search tools only | US retail catalog search across **The Home Depot** and **Lowe's** |
-| **`macalc` MCP** | `https://macalculatriceenligne.com/api/mcp` | Free, no API key | Deterministic construction takeoff calculations (concrete, rebar, gravel, roofing, paint) |
 
 The Zinc server also exposes order-related capabilities. The integration must
 explicitly allowlist only the required read/search tools and never expose order tools.
+
+## Provider quota controls
+
+These are requirements for future integrations; no quota controls or supplier
+adapters are implemented yet.
+
+### Provider limits to verify
+
+- [EstimationPro](https://estimationpro.ai/tools/api) documents a combined
+  100 requests/day per IP for the listed endpoints, resetting at midnight UTC;
+  it also documents a site-wide per-IP limit of 100 requests/minute. The
+  `/index` endpoint has a separate daily limit. Its counters are per server
+  instance and may not be reliable across requests. The API's non-commercial
+  license and attribution requirement still apply.
+- [SerpApi pricing](https://serpapi.com/pricing) lists 250 successful searches
+  per month and guaranteed throughput of 50 successful searches/hour for the
+  free plan. It states cached, errored, and failed searches do not count toward
+  monthly searches. The hourly throughput is not a stated monthly quota.
+  Verify the account's billing cycle, terms, and actual plan before use.
+- Zinc limits and commercial terms are not specified here. Verify them before
+  enabling the integration.
+
+These values were checked against provider documentation on 2026-12-07. They
+may change; do not treat them as permanent or as guaranteed available capacity.
+
+### Required behavior
+
+1. Configure each documented service's applicable plan, quota scopes, periods,
+   reset rules, and warning thresholds from verified terms. Record which
+   settings are unknown; do not assume an undocumented quota is unlimited.
+2. Track application-originated attempts and known billable consumption per
+   provider and quota period across application instances. Account for
+   concurrent requests atomically, including retries. Where a request's
+   billable outcome is unknown, reserve capacity conservatively until it can
+   be reconciled or the period ends.
+3. Use provider-reported remaining capacity when available, and distinguish it
+   from the application's estimates. Usage from other clients sharing an IP or
+   account, provider-side counting, and inconsistent headers can make actual
+   remaining capacity lower or unknown.
+4. On `/admin/quotes`, show provider status, usage and limits when known, reset
+   time when known, and warnings when configured thresholds are reached. Label
+   estimates and unknown values; do not display them as authoritative balances.
+5. Before each outbound request, enforce configured quota limits. At exhaustion or
+   after a provider rate-limit response, stop requests to that provider and
+   notify the admin; retry only when the applicable reset or retry guidance
+   allows it. If quota state cannot be checked reliably, do not issue a request
+   that could exceed the configured quota.
+6. Reuse an eligible short-lived cached response only when provider terms
+   permit it, the query scope matches, and its freshness is shown. Do not
+   present a stale or unavailable price as current, or a benchmark as a retail
+   quote. If a provider is unavailable, clearly identify missing results and
+   allow only an explicitly labeled incomplete draft; do not invent prices.
+7. Never automatically upgrade a plan or renew early. Provider-side automatic
+   billing or renewal settings must also be reviewed; the app cannot control
+   charges configured outside it. Purchasing materials is out of scope.
+
+### Decisions before implementation
+
+The admin must choose warning thresholds and whether incomplete drafts may be
+saved. Confirm each account's quota, licensing, and billing settings before a
+customer demonstration. The controls reduce surprises but cannot guarantee
+enough provider capacity or prevent every external charge.
+
+Before implementation, define per-line source and freshness representation in
+`MaterialQuote` and verify whether provider terms permit the intended snapshot
+storage. Verify the configured model's account availability, structured-output
+validation and retry behavior, role permissions, and provider tool allowlists.
+Create and run Promptfoo and Vitest evaluations for these behaviors.

@@ -1,0 +1,22 @@
+erDiagram
+    Company ||..o{ UserProfile : has
+    Company ||..o{ Project : owns
+    UserProfile ||..o{ Project : supervises
+    UserProfile ||..o{ Project : creates
+    UserProfile }o..o{ Project : assigned_to
+    Project ||..o{ WorkPackage : contains
+    Project ||..o{ AttendanceRecord : has
+    UserProfile ||..o{ AttendanceRecord : records_attendance
+    Project ||..o{ LaborAllocation : has
+    UserProfile ||..o{ LaborAllocation : receives_allocation
+    UserProfile ||..o{ LaborAllocation : allocates
+    LaborAllocation }o..o{ WorkPackage : allocates_hours_to
+    Project ||..o{ ProductionReport : has
+    WorkPackage ||..o{ ProductionReport : measures
+    UserProfile ||..o{ ProductionReport : submits
+    Project ||..o{ MaterialQuote : has
+    WorkPackage |o..o{ MaterialQuote : referenced_by
+    UserProfile ||..o{ MaterialQuote : requests
+    Company ||..o{ ReportExportLog : has
+    UserProfile ||..o{ ReportExportLog : exports
+    Project }o..o{ ReportExportLog : included_in
