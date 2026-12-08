@@ -105,6 +105,15 @@ data. If membership provisioning or verification fails, deny access and
 surface the error. Continue to verify the current membership and role in every
 user-facing handler and action; no Clerk synchronization webhook is required.
 
+The local authentication skeleton exposes Clerk sign-in at `/sign-in`.
+Registration at `/sign-up` is explicitly unavailable until safe initial
+company membership provisioning is implemented. Sign-in does not transfer
+unknown OAuth users to sign-up. Clerk instance registration settings must
+also be reviewed before deployment. Sign-in currently returns to
+the public landing page by default; role-based entry is still pending. Both
+sign-in and membership verification require a configured Clerk development
+instance and have not yet been verified against one.
+
 MongoDB `UserProfile` records hold application-specific data and a Clerk user
 ID, not synchronized Clerk names, emails, roles, or account status. Retrieve
 those identity details from Clerk when needed. Create the application profile
