@@ -102,8 +102,9 @@ checks the company, project, and applicable profile and assignment using a
 server-owned repository. The MongoDB repository reads string IDs from the
 `companies`, `projects`, and `userprofiles` collections, validates the fields
 it uses, and rejects duplicate company or profile identities. Integration
-into project handlers is still pending. Never construct repository results from
-request payloads.
+into the admin project and supervisor jobsite placeholder pages is in place;
+future project handlers and actions must call it independently. Never construct
+repository results from request payloads.
 
 The public landing page supports self-registration for the existing company.
 Successful registration grants the new account `admin` membership in the
