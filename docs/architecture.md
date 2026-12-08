@@ -148,6 +148,20 @@ Document the actual installation, configuration, startup, and verification comma
 when the application is created. Local development must preserve the same role,
 project-scope, and audit requirements as deployment; it must not bypass authorization.
 Use development credentials and non-production data for any required external services.
+
+The application foundation requires Node.js 22.13 or later in the 22.x line,
+or Node.js 24 or later, and npm. From the
+repository root:
+
+```bash
+npm ci
+npm run dev
+```
+
+Open `http://localhost:3000`. To verify the local build, run
+`npm run build`, `npm run lint`, `npm run typecheck`, and `npm test`. The initial page is
+only the application foundation; the specified authentication and role-based
+workflows still need to be implemented.
 GPS and service workers require a secure context. `localhost` is considered secure
 on the device accessing it; testing from a phone against a computer over the network
 requires a secure origin, such as HTTPS. See [MDN's secure context guidance](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Secure_Contexts).
