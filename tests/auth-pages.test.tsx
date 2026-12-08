@@ -2,8 +2,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@clerk/nextjs", () => ({
-  SignIn: ({ signUpUrl, transferable = true }: { signUpUrl: string; transferable?: boolean }) => (
-    <div>Clerk sign-in; registration: {signUpUrl}; transferable: {String(transferable)}</div>
+  SignIn: ({ signUpUrl, transferable = true, forceRedirectUrl }: {
+    signUpUrl: string;
+    transferable?: boolean;
+    forceRedirectUrl: string;
+  }) => (
+    <div>
+      Clerk sign-in; registration: {signUpUrl}; transferable: {String(transferable)};
+      redirect: {forceRedirectUrl}
+    </div>
   ),
 }));
 
@@ -15,6 +22,7 @@ describe("authentication pages", () => {
     const markup = renderToStaticMarkup(<SignInPage />);
     expect(markup).toContain("Clerk sign-in; registration: /sign-up");
     expect(markup).toContain("transferable: false");
+    expect(markup).toContain("redirect: /access");
   });
 
   it("shows that registration is unavailable rather than creating an unprovisioned account", () => {

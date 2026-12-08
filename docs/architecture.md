@@ -109,10 +109,12 @@ The local authentication skeleton exposes Clerk sign-in at `/sign-in`.
 Registration at `/sign-up` is explicitly unavailable until safe initial
 company membership provisioning is implemented. Sign-in does not transfer
 unknown OAuth users to sign-up. Clerk instance registration settings must
-also be reviewed before deployment. Sign-in currently returns to
-the public landing page by default; role-based entry is still pending. Both
-sign-in and membership verification require a configured Clerk development
-instance and have not yet been verified against one.
+also be reviewed before deployment. After sign-in, `/access` verifies the
+current company role and routes to its role-specific workspace. Those
+workspaces are placeholders and verify the role again; they do not display
+project data. Project assignment enforcement is still pending. Sign-in and
+membership verification require a configured Clerk development instance and
+have not yet been verified against one.
 
 MongoDB `UserProfile` records hold application-specific data and a Clerk user
 ID, not synchronized Clerk names, emails, roles, or account status. Retrieve

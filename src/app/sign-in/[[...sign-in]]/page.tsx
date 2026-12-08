@@ -7,7 +7,7 @@ export default function SignInPage() {
       <Suspense fallback={<p>Loading sign-in...</p>}>
         <SignIn
           signUpUrl="/sign-up"
-          fallbackRedirectUrl="/"
+          forceRedirectUrl="/access"
           transferable={false}
         />
       </Suspense>
