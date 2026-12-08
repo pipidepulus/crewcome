@@ -12,9 +12,36 @@ All UI surfaces use **Tailwind CSS + shadcn/ui** with English-only labels and Cl
 |---|---|
 | `/admin` | **Multi-Project Executive Dashboard**: Active project cards (including `DEMO` badge on the 40,000 SF Warehouse), total approved LH across projects, direct USD labor spend chart (Recharts), and quick-action links. |
 | `/admin/projects/new` & `/admin/projects/[id]/settings` | **Project Builder**: Form for project metadata (`usZipCode`, `usStateCode`), **Interactive MapLibre + OpenFreeMap Polygon Editor** (draw outer perimeter & named sub-zones), **Single Supervisor selector** (1 supervisor per project), Worker roster multi-select, Work Package CRUD (`unit`, `plannedQuantity`, `targetLH`, `primaryWorkerType`, `subZoneId`), and Direct Hourly Rate matrix (USD/LH). |
-| `/admin/projects/[id]` | **Project Execution View (Read-Only Field Monitor + Reports)**: Interactive MapLibre view of site pins, Work Package productivity table (native units only, never mixed), Planned vs Actual Direct Cost (USD) breakdown, and **Deep AI Audit (`gpt-6-luna`)** trigger button. |
-| `/admin/quotes` | **US Material Quoting Workspace (Admin Only)**: Select project/work package + enter material scope, quantities or dimensions -> AI (`gpt-6-luna`) extracts inputs and calls deterministic [calculation functions](ai-and-suppliers.md#material-quantity-and-quote-calculations) + queries US pricing and benchmark providers (`EstimationPro`, `SerpApi Home Depot`, `Zinc MCP`) -> review inputs, quantities, units, sources and itemized USD quote -> click **Save Quote Snapshot** to `material_quotes`. Request missing inputs; show provider usage, limits, reset times and quota warnings when known; label estimates, unavailable sources, and incomplete drafts. Provider use remains subject to its licensing terms and the [quota controls](ai-and-suppliers.md#provider-quota-controls). |
-| `/admin/exports` | **External Integration & Report Exports**: Filter across projects and dates, preview normalized JSON/CSV tables (`attendance_summary`, `labor_cost_usd`, `package_productivity`), download CSV/JSON, or dispatch signed JSON webhook to external ERP/payroll systems (logged in `ReportExportLog`). |
+| `/admin/projects/[id]` | **Project Execution View**: Interactive MapLibre view of site pins, Work Package productivity table (native units only, never mixed), Planned vs Actual Direct Cost (USD) breakdown, supervisor attendance approval and allocation, and **Deep AI Audit (`gpt-6-luna`)** trigger button. Other field monitoring is read-only. |
+| `/admin/quotes` | **US Material Quoting Workspace (Admin Only)**: Select project/work package + enter material scope, quantities or dimensions -> AI (`gpt-6-luna`) extracts inputs and calls deterministic [calculation functions](ai-and-suppliers.md#material-quantity-and-quote-calculations) + queries US pricing and benchmark providers (`EstimationPro`, `SerpApi Home Depot`, `Zinc MCP`) -> review inputs, quantities, units, sources and itemized USD quote -> click **Save Quote Snapshot** to `material_quotes`. Show missing products and inputs; generate a quote without them only after explicit admin approval, recording the excluded scope. In MVP/development, show provider usage, limits, reset times and warnings at 25%, 50%, 75%, and 90% consumed when known. Label estimates and unavailable sources. Provider use remains subject to its licensing terms and the [quota controls](ai-and-suppliers.md#provider-quota-controls). |
+| `/admin/exports` | **Report Exports**: Filter across projects and dates, preview normalized JSON/CSV tables (`attendance_summary`, `labor_cost_usd`, `package_productivity`), and download CSV/JSON (logged in `ReportExportLog`). Outbound export webhooks are out of scope for now. |
+
+For saved material quotes, allow the admin to record an external purchase and
+the prices actually paid. If no purchase is confirmed within 12 hours of the
+quote, alert the admin and prompt for a new quote. The app does not place
+orders or manage inventory. See
+[external purchase confirmation](ai-and-suppliers.md#external-purchase-confirmation-and-quote-follow-up).
+
+The Project Builder detects a proposed time zone from the jobsite location and
+asks the admin to confirm it or select the correct zone. If detection fails,
+show the error and require a zone selection. Changing the zone does not
+automatically recalculate previously recorded work dates, hours, or allocations.
+Changes take effect when confirmed by the admin. See
+[project time zone](data-models.md#project-time-zone).
+
+Rate changes apply to subsequent shifts, not shifts already started. Only an
+admin can correct a historical rate, with a reason and audit trail. See
+[historical costs](data-models.md#historical-costs).
+
+When a worker has shifts at different rates on the same day, the admin
+consolidates their labor cost across work packages and unallocated hours. The
+amounts must equal the daily total; this does not change supervisor-assigned
+hours. Show consolidations needing review when their underlying hours,
+allocations, or rates change.
+
+For the assigned supervisor's own attendance, the admin reviews punches and
+attendance flags, approves or adjusts hours, and allocates them using the same
+reconciliation, correction, and audit controls as the worker workflow.
 
 ## 2. Jobsite Supervisor Field App (`/supervisor/*`)
 **Target Viewport**: Tablet / Phone PWA (`375px–1024px`) + responsive laptop view. Top header shows assigned Jobsite name only (no company admin nav, no multi-project switcher unless assigned to another single project, no labor rates, no quoting).
@@ -23,7 +50,23 @@ All UI surfaces use **Tailwind CSS + shadcn/ui** with English-only labels and Cl
 | Route | Key Components & Features |
 |---|---|
 | `/supervisor` | Redirects to assigned project (`/supervisor/jobsites/[id]`) or lists only jobsites where user is the assigned `supervisorId`. |
-| `/supervisor/jobsites/[id]` | **Daily Field Command**: 4 tabs:<br>1. **Map**: MapLibre GL JS + OpenFreeMap showing perimeter, sub-zones, and worker punch/report pins (`Green` = verified, `Amber` = low accuracy above the project's threshold, `Red` = outside perimeter). The threshold cannot exceed 50m. If both flags apply, the primary badge is amber and both flags are visible for review.<br>2. **Attendance**: Queue of worker raw punches (`rawCheckIn`/`rawCheckOut` shown alongside GPS badge). Supervisor can Approve, Adjust hours (mandatory reason), or Reject.<br>3. **Hours Allocation**: TanStack Table crew grid for bulk or per-worker assignment to Work Packages, with live reconciliation bar: `Approved LH = Allocated LH + Unallocated LH`.<br>4. **Production**: List of worker production reports with photo preview and Validate / Adjust Qty / Reject actions. |
+| `/supervisor/jobsites/[id]` | **Daily Field Command**: 4 tabs:<br>1. **Map**: MapLibre GL JS + OpenFreeMap showing perimeter, sub-zones, and worker punch/report pins (`Green` = verified, `Amber` = low accuracy above the project's threshold, `Red` = outside perimeter). The threshold cannot exceed 50m. If both flags apply, the primary badge is amber and both flags are visible for review.<br>2. **Attendance**: Clock in and out with on-demand GPS; review worker raw punches (`rawCheckIn`/`rawCheckOut` shown alongside GPS badge). Supervisor can Approve, Adjust hours (mandatory reason), or Reject worker attendance; their own attendance is reviewed by an admin.<br>3. **Hours Allocation**: TanStack Table crew grid for bulk or per-worker assignment to Work Packages, with live reconciliation bar: `Approved LH = Allocated LH + Unallocated LH`; the supervisor cannot allocate their own hours.<br>4. **Production**: List of worker production reports with photo preview and Validate / Adjust Qty / Reject actions. |
+
+The supervisor approves hours before assigning them. The daily approved total
+includes the approved daily portions of all attendance records for the project,
+worker, and work date. For intervals crossing local midnight, show each date's
+portion for supervisor review and approval. Show actual elapsed time in
+minutes without automatically rounding it to 15-minute blocks; retain
+sub-minute precision when present. Show clock discrepancies as signals for
+supervisor review, not proof of fraud, with their available evidence. The
+supervisor may approve or adjust hours with a reason, or leave the review
+pending if evidence is insufficient. Show unresolved time zones for review.
+A clock-discrepancy signal does not block a punch. Show
+unallocated hours automatically, prevent allocations above the approved total,
+and require a reason for approval and allocation changes. If a reduced approval
+falls below the allocated total, require allocation corrections as part of the
+same operation.
+See [daily hours reconciliation](data-models.md#daily-hours-reconciliation).
 
 ## 3. Field Worker Mobile PWA (`/field/*`)
 **Target Viewport**: Mobile Phone (`360px–430px`), high-contrast sunlit palette, minimum `48px` touch targets, single-column layout.
@@ -34,6 +77,11 @@ All UI surfaces use **Tailwind CSS + shadcn/ui** with English-only labels and Cl
 | `/field` | **Shift & Action Hub**: Shows assigned jobsite, current shift state (`Not Clocked In` / `Clocked In at HH:MM`), offline sync indicator (`Pending Sync: N` via IndexedDB), and two primary buttons: **Clock In / Clock Out** and **Log Production**. |
 | `/field/punch` | **On-Demand GPS Punch**: Requests `navigator.geolocation.getCurrentPosition({ enableHighAccuracy: true })` on submit. Shows live accuracy (`±12m`) & local Turf.js preview (`In Zone` / `Outside Perimeter`). If outside or low accuracy, prompts optional short note instead of blocking. |
 | `/field/report` | **Production Report + AI Quick Entry**: Select Work Package, enter quantity (in package's native unit), optional camera capture (`capture="environment"`), and optional **AI Quick Fill** input where worker types/dictates a note and `gpt-6-luna` fills a draft for one-tap confirmation. |
+
+Show pending punches and photos and their synchronization state. Let the worker
+retry and authorize removal of local copies only after synchronization is
+confirmed. Warn that browser storage may evict pending data. See
+[offline synchronization and human review](architecture.md#offline-synchronization-and-human-review).
 
 ## 4. In-App User Manual (`/manual`)
 **Target Viewport**: Responsive Desktop & Mobile.

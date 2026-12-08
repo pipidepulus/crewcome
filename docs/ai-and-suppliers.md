@@ -21,7 +21,7 @@ OpenAI self-serve fine-tuning, Agent Builder, and reusable platform prompts (`/v
    - Output (Zod strict): `{ workPackageId, completedQuantity, unit, notes, confidence }`.
    - Security: Untrusted field input is isolated as user content and cannot override developer rules or mutate DB directly.
 2. **Attendance & Allocation Auditor Agent (`attendanceAuditorAgent`)**:
-   - Input: Daily `AttendanceRecord[]`, `LaborAllocation[]`, and `ProductionReport[]`.
+   - Input: Daily portions of `AttendanceRecord[]`, `LaborAllocation[]`, and `ProductionReport[]`.
    - Output: Advisory anomaly list (`MISSING_CHECKOUT`, `LOW_GPS_ACCURACY`, `OUTSIDE_PERIMETER`, `HIGH_UNALLOCATED_LH`). Never auto-approves records.
 3. **US Material Quoting Agent (`materialQuoteAgent` — Admin Only)**:
    - Extracts the requested scope and inputs, calls deterministic application functions to calculate quantities and costs, and uses `src/integrations/us-suppliers/` to fetch USD prices or cost benchmarks. It returns a non-binding `MaterialQuote` draft for Admin review.
@@ -72,10 +72,14 @@ confirming a quote.
   rounding. Calculate the quote total by summing the rounded line totals. Use
   decimal-safe arithmetic; do not combine unlike quantity units.
 - Show the quantity, sale unit, unit price, line total, supplier, and price
-  source in the draft. A cost benchmark must be labeled as such. Show unavailable
-  sources and missing inputs instead of inventing prices or quantities. The
-  existing `MaterialQuote` stores the confirmed line items and total; it is a
-  non-binding snapshot and does not place an order.
+  source during review. A cost benchmark must be labeled as such. Show unavailable
+  sources and missing inputs instead of inventing prices or quantities.
+- Do not generate or save an incomplete quote. If products are missing prices
+  or necessary inputs, the admin may explicitly approve excluding them and
+  generate a quote containing only priced products. Record the excluded scope
+  and the admin's approval; do not silently present it as the original full
+  request. If the admin does not approve, do not generate the quote.
+  `MaterialQuote` is a non-binding snapshot and does not place an order.
 
 ### Examples for implementation tests
 
@@ -90,13 +94,29 @@ the suitability of a material for a particular project.
 
 ## USA-Only Material Pricing & Takeoff Connectors (`src/integrations/us-suppliers/`)
 
-MongoDB **never** stores a massive material price catalog. Providers are queried on demand (with optional short-lived 1h HTTP response cache), and **only confirmed `MaterialQuote` snapshots** are saved to MongoDB. Retail prices and cost benchmarks must be identified by source and freshness; a benchmark is not necessarily a live retail price.
+MongoDB stores prices only within confirmed `MaterialQuote` snapshots, not as
+standalone prices or price lists. Providers are queried on demand to prepare
+quotes. Retail prices and cost benchmarks must be identified by source and
+freshness; a benchmark is not necessarily a live retail price.
 
 For each quote request, consult all documented pricing sources: EstimationPro,
 SerpApi Home Depot US, and Zinc Hosted MCP. If a source cannot be queried
 because of its terms, quota, or availability, identify it as unavailable rather
 than silently omitting it.
 These connections are for non-binding quotes only, not purchases.
+
+### External purchase confirmation and quote follow-up
+
+The admin may compare quotes and record a purchase completed outside the app,
+including the items and actual prices paid. The confirmation does not place an
+order or manage inventory, and quoted prices remain separate from actual paid
+prices. Preserve both as historical records.
+
+If a saved quote has no external purchase confirmation 12 hours after
+`quotedAt`, alert the admin and request a new quote. The admin initiates any
+new request; do not silently query suppliers or replace the old snapshot.
+The 12-hour follow-up is not a supplier price guarantee and does not override
+an earlier supplier expiration or provider terms.
 
 Verify provider availability, terms, and commercial licensing before integration.
 [EstimationPro's API documentation](https://estimationpro.ai/tools/api) states that its
@@ -140,8 +160,8 @@ may change; do not treat them as permanent or as guaranteed available capacity.
 ### Required behavior
 
 1. Configure each documented service's applicable plan, quota scopes, periods,
-   reset rules, and warning thresholds from verified terms. Record which
-   settings are unknown; do not assume an undocumented quota is unlimited.
+   and reset rules from verified terms. Record which settings are unknown; do not assume an
+   undocumented quota is unlimited.
 2. Track application-originated attempts and known billable consumption per
    provider and quota period across application instances. Account for
    concurrent requests atomically, including retries. Where a request's
@@ -151,32 +171,32 @@ may change; do not treat them as permanent or as guaranteed available capacity.
    from the application's estimates. Usage from other clients sharing an IP or
    account, provider-side counting, and inconsistent headers can make actual
    remaining capacity lower or unknown.
-4. On `/admin/quotes`, show provider status, usage and limits when known, reset
-   time when known, and warnings when configured thresholds are reached. Label
-   estimates and unknown values; do not display them as authoritative balances.
+4. On `/admin/quotes` in MVP/development, show provider status, usage and
+   limits when known, reset time when known, and warnings at 25%, 50%, 75%,
+   and 90% of quota consumed. Label estimates and unknown values; do not
+   display them as authoritative balances. Production does not require these
+   quota warnings; verify its account terms and enforce any applicable limits.
 5. Before each outbound request, enforce configured quota limits. At exhaustion or
    after a provider rate-limit response, stop requests to that provider and
    notify the admin; retry only when the applicable reset or retry guidance
    allows it. If quota state cannot be checked reliably, do not issue a request
    that could exceed the configured quota.
-6. Reuse an eligible short-lived cached response only when provider terms
-   permit it, the query scope matches, and its freshness is shown. Do not
-   present a stale or unavailable price as current, or a benchmark as a retail
-   quote. If a provider is unavailable, clearly identify missing results and
-   allow only an explicitly labeled incomplete draft; do not invent prices.
+6. Do not present a stale or unavailable price as current, or a benchmark as
+   a retail quote. If a provider is unavailable, clearly identify missing results and
+   follow the admin-approved reduced-scope rule above; do not invent prices.
 7. Never automatically upgrade a plan or renew early. Provider-side automatic
    billing or renewal settings must also be reviewed; the app cannot control
-   charges configured outside it. Purchasing materials is out of scope.
+   charges configured outside it. Placing orders remains out of scope.
 
-### Decisions before implementation
+### Implementation checks
 
-The admin must choose warning thresholds and whether incomplete drafts may be
-saved. Confirm each account's quota, licensing, and billing settings before a
-customer demonstration. The controls reduce surprises but cannot guarantee
-enough provider capacity or prevent every external charge.
+Production is expected to use authorized accounts, but unlimited capacity must be verified
+against each provider's actual terms rather than assumed. Confirm each account's
+quota, licensing, and billing settings before a customer demonstration. The
+controls reduce surprises but cannot guarantee enough provider capacity or
+prevent every external charge.
 
-Before implementation, define per-line source and freshness representation in
-`MaterialQuote` and verify whether provider terms permit the intended snapshot
-storage. Verify the configured model's account availability, structured-output
+Verify whether provider terms permit the intended quote snapshot storage.
+Verify the configured model's account availability, structured-output
 validation and retry behavior, role permissions, and provider tool allowlists.
 Create and run Promptfoo and Vitest evaluations for these behaviors.

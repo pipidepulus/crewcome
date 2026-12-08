@@ -4,7 +4,7 @@
 
 **crewcome** is a single-company construction operations platform combining a **Desktop Web CRM** (Office Admins) and a **Mobile-First PWA** (single-jobsite Supervisors and Field Workers).
 
-- **Not** payroll software, **not** a multi-company SaaS, and **not** a purchasing/warehouse inventory system.
+- **Not** payroll software, **not** a multi-company SaaS, and **not** a purchasing/warehouse inventory system. Admins may record purchases completed outside the app.
 - Includes a pre-seeded active demo project (**40,000 SF Distribution Warehouse**) with an interactive map so users can inspect live reports alongside creating real projects.
 - Images in `assets/` are samples and examples only; they do not define the application's user interfaces.
 
@@ -32,7 +32,7 @@
 |---|---|
 | `docs/architecture.md`, `docs/architecture.mmd`, `docs/archetecture1.mmd`, `docs/architecture2.mmd`, `docs/architecture3.mmd` | System Mermaid diagrams, Vercel/Clerk/MongoDB setup, strict 3-role hierarchy, mobile PWA field behavior |
 | `docs/data-models.md` | TypeScript/Mongoose + Zod schemas (`Project`, `WorkPackage`, `AttendanceRecord`, `LaborAllocation`, `ProductionReport`, `MaterialQuote`, etc.) |
-| `docs/entity-relationships.md`, `docs/entity-relationships.mmd` | Logical entity relationships, embedded data, and unresolved relationship decisions; standalone Mermaid diagram |
+| `docs/entity-relationships.md`, `docs/entity-relationships.mmd` | Logical entity relationships and embedded data; standalone Mermaid diagram |
 | `docs/ui-spec.md` | Route-by-route UI definitions for Desktop Admin CRM (`/admin`), Supervisor (`/supervisor`), Worker PWA (`/field`), and In-App Manual (`/manual`) |
 | `docs/ai-and-suppliers.md` | Code-first Responses API agents, `gpt-6-luna` configuration, and USA-only material pricing connectors |
 | `docs/synthetic-demo.md` | 40,000 SF Warehouse seed specification: GeoJSON map polygons, sample GPS pins, hourly rates, daily actuals, and cost totals |
@@ -42,20 +42,20 @@
 ## Non-Negotiable Domain & Security Invariants
 
 1. **Strict Role Separation**:
-   - `admin` (Office Desktop `/admin`): Multi-project management, map geofence drawing, assigning **exactly one `supervisorId` per project**, assigning workers, setting USD labor rates, cross-project reporting/exports, and **US material quoting**.
-   - `supervisor` (Field `/supervisor`): Scoped strictly to assigned project(s) (`project.supervisorId === user._id`). **Field-only duties**: approve/adjust worker punches, allocate daily labor hours, validate production & GPS flags. Zero admin, zero rate editing, zero material quoting.
+   - `admin` (Office Desktop `/admin`): Multi-project management, map geofence drawing, assigning **exactly one `supervisorId` per project**, assigning workers, setting USD labor rates, approving and allocating the supervisor's own hours, cross-project reporting/exports, and **US material quoting**.
+   - `supervisor` (Field `/supervisor`): Scoped strictly to assigned project(s) (`project.supervisorId === user._id`). **Field-only duties**: record own punches, approve/adjust worker punches, allocate worker daily labor hours, validate production & GPS flags. The supervisor cannot approve or allocate their own hours. Zero admin, zero rate editing, zero material quoting.
    - `worker` (Mobile PWA `/field`): Assigned project only; submits attendance punches and production reports.
-2. **Authorization**: Enforce Clerk `auth()`, role, and applicable project assignment inside **every user-facing** Route Handler and Server Action (never rely solely on `proxy.ts`). The Clerk webhook is the exception to user-session authentication: verify the Clerk webhook signature before processing any event.
+2. **Authorization**: Enforce Clerk `auth()`, current Clerk organization membership and role, and applicable project assignment inside **every user-facing** Route Handler and Server Action (never rely solely on `proxy.ts`). Clerk is the source of truth for identity and roles; query it directly rather than synchronizing a local copy with webhooks. Deny access and surface an error if the current membership or role cannot be verified.
 3. **Geolocation & Audit**:
    - On-demand GPS capture on submit only (no continuous background tracking).
    - Never delete or overwrite raw worker punches or raw GPS telemetry (`lat`, `lng`, `accuracyMeters`, `deviceCapturedAt`).
-   - Do not hard-block low-accuracy (`> 50m`) or outside-perimeter submissions; flag each applicable condition for supervisor review, including when both occur. Geofence presence is complementary evidence, not proof of work completed.
+   - Do not hard-block low-accuracy (`> 50m`) or outside-perimeter submissions; flag each applicable condition for review, including when both occur. The assigned supervisor reviews worker submissions; an admin reviews the supervisor's own attendance. Geofence presence is complementary evidence, not proof of work completed.
 4. **Reconciliation & Units**:
-   - For every worker and date: `approvedHours === sum(allocatedPackageHours) + unallocatedHours`.
+   - For every project, worker, and date: `sum(attendance.dailyHours[workDate].approvedHours) === sum(allocatedPackageHours) + unallocatedHours`.
    - Unallocated hours count toward total labor cost (USD), **not** toward work-package productivity.
    - Never combine unlike package units (`CY`, `SF`, `ST`, `LF`, `EA`) into an unweighted overall progress percentage.
 5. **Material Quoting Boundary**:
-   - **Do not** store a supplier material price catalog in MongoDB; persist **only `MaterialQuote`** documents (USA suppliers, USD, `isNonBinding: true`). Purchasing/inventory remain out of scope.
+   - **Do not** store a supplier material price catalog in MongoDB; persist **only `MaterialQuote`** documents (USA suppliers, USD, `isNonBinding: true`), including manual records of external purchases. Placing orders and inventory remain out of scope.
 6. **Human-in-the-Loop AI**: Agents propose structured drafts, advisory flags, and non-binding quotes only; they never auto-approve attendance, alter raw telemetry, mutate allocations, or place supplier orders.
 
 ---

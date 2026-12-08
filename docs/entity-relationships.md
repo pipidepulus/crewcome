@@ -24,6 +24,9 @@ IDs. The two relationships to `UserProfile` labeled `supervises` and `creates`
 use `supervisorId` and `createdByAdminId`, respectively. Worker assignments use
 `assignedWorkerIds`; they are not a separate collection in the current model.
 Roles and assignment scope require application-level validation.
+`UserProfile` stores application-specific fields linked by `clerkUserId`;
+identity and organization roles come directly from Clerk, not a local
+webhook-synchronized copy.
 
 ## Field records, quotes, and exports
 
@@ -50,7 +53,9 @@ erDiagram
 array. `ReportExportLog` references projects through `projectIds`. A quote's
 `workPackageId` is optional; its `projectId` is required. The same user entity
 appears in different roles: for example, the worker receiving an allocation
-and the supervisor allocating it are separate references.
+and the authorized supervisor or admin allocating it are separate references.
+The project's assigned supervisor can also be the person receiving an
+allocation, without being added to `assignedWorkerIds`.
 
 ## Embedded data and indirect links
 
@@ -60,25 +65,25 @@ specified model:
 - `Project`: geofence, subzones, and labor rates. A work package can refer to a
   subzone by `subZoneId`.
 - `AttendanceRecord`: raw check-in and optional check-out, their GPS telemetry,
-  and audit entries. Audit entries reference the acting supervisor.
+  daily hour portions, and audit entries. Audit entries reference the acting
+  supervisor for worker attendance or an admin for the supervisor's attendance.
 - `LaborAllocation`: work-package allocation entries.
 - `ProductionReport`: GPS telemetry, optional AI assistance, and supervisor
   validation, which may reference the validating supervisor.
 - `MaterialQuote`: supplier sources and quote line items.
 
-Attendance and allocation records are reconciled by project, worker, and work
-date; neither interface contains a direct reference to the other. Approved hours
-must equal allocated hours plus unallocated hours.
+Multiple attendance records may contribute to a project, worker, and work date,
+and one attendance interval can contribute portions to multiple dates. Approved
+hours for each date are summed and reconciled with the single `LaborAllocation`
+record for that project, worker, and date. The allocation record contains the day's package
+entries and has a unique compound index on those three fields; neither interface
+contains a direct reference to the other. The daily sum must equal allocated
+hours plus unallocated hours. See
+[daily hours reconciliation](data-models.md#daily-hours-reconciliation) for
+approval changes, allocation corrections, audit, and atomic updates.
 
-## Decisions still to define
+## Implementation checks
 
-- Whether attendance and allocation records are unique for each project, worker,
-  and work date, and therefore what cardinality their reconciliation has.
-- How references, user roles, project scope, and matching project ownership of
-  related work packages are validated and enforced.
-- How approvals and allocations remain reconciled when approved hours change.
-
-The diagrams do not decide these questions or add constraints beyond the
-current specification. See [model and reconciliation questions](data-models.md#open-model-and-reconciliation-questions)
-and [implementation questions](architecture.md#open-implementation-questions)
-for related pending decisions.
+Enforce references, user roles, project scope, and matching project ownership
+of related work packages. See [model checks](data-models.md#mvp-implementation-checks)
+and [implementation checks](architecture.md#implementation-checks).

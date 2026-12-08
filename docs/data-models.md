@@ -1,17 +1,19 @@
 # Domain Data Structures (MongoDB + Mongoose + Zod)
 
 See [Entity Relationships](entity-relationships.md) for diagrams of the
-document references, embedded data, and unresolved relationship decisions.
+document references and embedded data.
 
 ## Strict Role Rules
 
 - **Office administrator (`admin`)**: Uses `/admin` to manage multiple projects,
   draw perimeters and zones, assign exactly one supervisor and the workers per
-  project, set USD labor rates, review quotes, and export reports.
+  project, set USD labor rates, approve and allocate the supervisor's own hours,
+  review quotes, and export reports.
 - **Jobsite supervisor (`supervisor`)**: Uses `/supervisor` only for assigned
-  projects. Approves or adjusts punches, allocates hours, and validates production
-  and GPS flags. Cannot manage projects, rates, supervisor assignments, quotes, or
-  company-wide exports.
+  projects. Records their own punches; approves or adjusts worker punches,
+  allocates worker hours, and validates production and GPS flags. Cannot approve
+  or allocate their own hours, or manage projects, rates, supervisor assignments,
+  quotes, or company-wide exports.
 - **Field worker (`worker`)**: Uses `/field` on an assigned jobsite to record
   punches and production reports with on-demand GPS.
 
@@ -65,16 +67,12 @@ export interface Company {
   createdAt: Date;
 }
 
-// 3. UserProfile (Synced from Clerk + Role Assignment)
+// 3. UserProfile (Application-specific data linked to Clerk)
 export interface UserProfile {
   _id: string;
   companyId: string;
   clerkUserId: string;
-  fullName: string;
-  email: string;
-  role: "admin" | "supervisor" | "worker";
-  workerType?: WorkerType; // Required when role === "worker"
-  active: boolean;
+  workerType?: WorkerType; // Required for workers and supervisors recording hours
   createdAt: Date;
 }
 
@@ -83,6 +81,19 @@ export interface ProjectSubZone {
   zoneId: string;
   name: string;
   geometry: GeoJSONPolygon;
+}
+
+export interface ProjectTimeZoneEntry {
+  timeZone: string;                  // Admin-confirmed IANA time zone
+  effectiveAt: Date;                 // Assigned by the server
+  confirmedByAdminId: string;
+}
+
+export interface ProjectLaborRateEntry {
+  workerType: WorkerType;
+  rateUsd: number;
+  effectiveAt: Date;                 // Assigned by the server
+  confirmedByAdminId: string;
 }
 
 export interface Project {
@@ -94,12 +105,15 @@ export interface Project {
   isDemoSeed: boolean;               // true for the 40,000 SF Warehouse Demo
   usZipCode: string;                 // Used for USA material supplier pricing
   usStateCode: string;               // Used for EstimationPro regional multipliers
+  timeZone: string;                  // Admin-confirmed IANA time zone
+  timeZoneHistory: ProjectTimeZoneEntry[];
   supervisorId: string;              // STRICT: Exactly 1 assigned supervisor per project
   assignedWorkerIds: string[];
   geofence: GeoJSONPolygon;          // 2dsphere indexed perimeter
   gpsAccuracyThresholdMeters: number; // Default: 50; may be stricter, never higher
   subZones: ProjectSubZone[];
   laborRatesUsd: Partial<Record<WorkerType, number>>; // Direct USD/LH per worker type
+  laborRateHistory: ProjectLaborRateEntry[];
   createdByAdminId: string;
   createdAt: Date;
   updatedAt: Date;
@@ -119,9 +133,10 @@ export interface WorkPackage {
   activityWindow?: { startDate: string; endDate: string }; // Reference only; not schedule baseline
 }
 
-// 6. AttendanceRecord (Immutable Raw Punches + Supervisor Approval Audit)
+// 6. AttendanceRecord (Immutable Raw Punches + Approval Audit)
 export interface RawPunch {
-  capturedAt: Date;
+  capturedAt: Date;                  // Punch time recorded by the device
+  serverReceivedAt: Date;            // Punch receipt time assigned by the server
   gps: GpsTelemetry;
   geofenceStatus: GeofenceStatus;
   geofenceFlags: GeofenceFlag[];
@@ -131,10 +146,44 @@ export interface RawPunch {
 
 export interface AttendanceAuditEntry {
   action: "approved" | "adjusted" | "rejected";
-  bySupervisorId: string;
+  workDate: string;                  // YYYY-MM-DD (jobsite local date)
+  byReviewerId: string;             // Assigned supervisor for workers; admin for the supervisor
   at: Date;
   previousApprovedHours?: number;
   newApprovedHours: number;
+  reason: string;
+}
+
+export interface AttendanceDailyHours {
+  workDate: string;                  // YYYY-MM-DD (jobsite local date)
+  status: "pending" | "approved" | "flagged" | "rejected";
+  approvedHours: number;             // 0 until approved for this date
+}
+
+export interface ClockReviewSignal {
+  kind: "CLOCK_OFFSET" | "FUTURE_PUNCH" | "CHECKOUT_BEFORE_CHECKIN";
+  detectedAt: Date;
+  offsetRangeMs?: { min: number; max: number };
+}
+
+export interface ClockReviewEntry {
+  outcome: "pending" | "approved" | "adjusted";
+  byReviewerId: string;             // Assigned supervisor for workers; admin for the supervisor
+  at: Date;
+  reason: string;
+}
+
+export interface AttendanceLaborRate {
+  workerType: WorkerType;
+  rateUsd: number;
+  rateEffectiveAt: Date;
+}
+
+export interface AttendanceLaborRateCorrection {
+  previous: AttendanceLaborRate;
+  updated: AttendanceLaborRate;
+  byAdminId: string;
+  at: Date;
   reason: string;
 }
 
@@ -142,16 +191,58 @@ export interface AttendanceRecord {
   _id: string;
   projectId: string;
   workerId: string;
-  workDate: string;                  // YYYY-MM-DD (jobsite local date)
-  rawCheckIn: RawPunch;              // Immutable
+  timeZone?: string;                 // IANA zone used; absent while resolution is pending
+  reviewFlags: Array<"CLOCK_DISCREPANCY" | "TIME_ZONE_UNRESOLVED">;
+  clockReviewSignals: ClockReviewSignal[];
+  clockReviewHistory: ClockReviewEntry[];
+  laborRate?: AttendanceLaborRate;    // Rate for the entire interval, when resolved
+  laborRateCorrections: AttendanceLaborRateCorrection[];
+  rawCheckIn: RawPunch;              // One attendance interval; immutable
   rawCheckOut?: RawPunch;            // Immutable once recorded
-  status: "pending" | "approved" | "flagged" | "rejected";
-  approvedHours: number;             // 0 until approved
+  dailyHours: AttendanceDailyHours[];
   auditTrail: AttendanceAuditEntry[];
 }
 
-// 7. LaborAllocation (Daily Reconciliation Invariant)
-// Invariant: AttendanceRecord.approvedHours === sum(allocations.hours) + unallocatedHours
+// 7. LaborAllocation (one record per project, worker, and work date)
+// Invariant for each project, worker, and work date:
+// sum(attendance.dailyHours[workDate].approvedHours) === sum(allocations.hours) + unallocatedHours
+export interface LaborAllocationSnapshot {
+  allocations: Array<{
+    workPackageId: string;
+    hours: number;
+  }>;
+  unallocatedHours: number;
+}
+
+export interface LaborAllocationAuditEntry {
+  byAllocatorId: string;            // Assigned supervisor for workers; admin for the supervisor
+  at: Date;
+  reason: string;
+  previous: LaborAllocationSnapshot;
+  updated: LaborAllocationSnapshot;
+}
+
+export interface LaborCostSnapshot {
+  totalCostUsd: number;
+  packageCosts: Array<{
+    workPackageId: string;
+    costUsd: number;
+  }>;
+  unallocatedCostUsd: number;
+}
+
+export interface LaborCostConsolidation {
+  status: "confirmed" | "needs_review";
+  current: LaborCostSnapshot;
+  auditTrail: Array<{
+    previous?: LaborCostSnapshot;
+    updated: LaborCostSnapshot;
+    byAdminId: string;
+    at: Date;
+    reason: string;
+  }>;
+}
+
 export interface LaborAllocation {
   _id: string;
   projectId: string;
@@ -162,8 +253,10 @@ export interface LaborAllocation {
     hours: number;
   }>;
   unallocatedHours: number;          // Included in total cost, excluded from package productivity
-  allocatedBySupervisorId: string;
+  allocatedById: string;            // Assigned supervisor for workers; admin for the supervisor
   updatedAt: Date;
+  auditTrail: LaborAllocationAuditEntry[];
+  costConsolidation?: LaborCostConsolidation;
 }
 
 // 8. ProductionReport (Field Output + Geographic Evidence)
@@ -213,20 +306,34 @@ export interface MaterialQuote {
     externalProductUrl?: string;
   }>;
   totalEstimatedUsd: number;
-  isNonBinding: true;                // Reference quote only; no purchasing/inventory effect
+  isNonBinding: true;                // Reference quote only; no order/inventory effect
   quotedAt: Date;
   expiresAt: Date;
+  excludedScopeApproval?: {
+    excludedProducts: string[];
+    byAdminId: string;
+    at: Date;
+  };
+  externalPurchases: Array<{
+    confirmedByAdminId: string;
+    confirmedAt: Date;
+    items: Array<{
+      description: string;
+      quantity: number;
+      unit: string;
+      unitPricePaidUsd: number;
+    }>;
+  }>;
 }
 
-// 10. ReportExportLog (Office Admin External Integrations)
+// 10. ReportExportLog (Office Admin Report Downloads)
 export interface ReportExportLog {
   _id: string;
   companyId: string;
   exportedByAdminId: string;
   projectIds: string[];
   reportType: "attendance_summary" | "labor_cost_usd" | "package_productivity" | "full_bundle";
-  format: "csv" | "json" | "webhook";
-  targetSystem?: string;             // e.g., "External Payroll / ERP"
+  format: "csv" | "json";
   createdAt: Date;
 }
 ```
@@ -238,21 +345,171 @@ Both flags remain available for supervisor review. Location is evidence, not pro
 that work was completed. A project's accuracy threshold may be lower than 50 meters,
 but cannot exceed 50 meters, so every submission above 50 meters is flagged.
 
-For offline submissions, `deviceCapturedAt` is preserved from the device and
-`serverReceivedAt` is assigned by the server when the queued submission is received.
+For offline submissions, punch `capturedAt` and GPS `deviceCapturedAt` are
+preserved from the device. Their `serverReceivedAt` values are assigned by the
+server when the queued submission is received.
 
-## Open model and reconciliation questions
+## Project time zone
 
-These are not yet decisions or implemented guarantees:
+Detect a proposed IANA time zone from the jobsite's geographic location, then
+ask the admin to confirm it or select the correct zone. A state code alone is
+not sufficient because a state can span multiple time zones. If detection
+fails, show the error and require the admin to select a zone instead of
+silently choosing one.
 
-- Define the project's time-zone source and daylight-saving behavior for
-  jobsite-local `workDate`.
-- Define how approved-hour changes reconcile transactionally with existing
-  allocations, as well as worker/date uniqueness and hour-rounding rules.
-  See [Entity Relationships](entity-relationships.md#decisions-still-to-define).
-- Define how historical labor costs retain the appropriate rate after project
-  rates change.
-- Define per-line supplier provenance and freshness in `MaterialQuote`,
-  including how a benchmark is distinguished from a retail price.
-- Define and verify how every write path enforces immutable raw punches and
-  GPS telemetry, approval audit history, references, validation, and indexes.
+Store the confirmed zone on the project and use its time-zone rules, including
+daylight-saving transitions, when displaying local times and determining
+jobsite-local dates. Each confirmation creates a history entry with the zone,
+confirming admin, and server-assigned effective time; a changed zone takes
+effect at that time. Update the current zone and history atomically.
+
+Select the zone for each attendance interval from the latest history entry
+effective at or before the device-recorded check-in time. The same zone applies
+through checkout, even if the project zone changes during the interval. Use
+the capture time, not the server receipt time, for this selection, including
+offline submissions. For example, a check-in captured at 09:00 uses the prior
+zone if the change became effective at 10:00, even if it is received at 12:00.
+
+Treat a detected device-clock discrepancy as a signal for supervisor review,
+not proof of fraud. Do not block a punch because of the signal or change its
+original timestamps. Synchronization delay alone is not proof of a clock
+discrepancy. If the check-in time cannot be matched to zone history, flag the
+record for review rather than silently choosing a zone; keep its zone unresolved
+and do not create daily portions until it is resolved.
+
+Record the IANA zone used for each attendance interval so its historical local
+times and daily portions remain interpretable if the project zone changes.
+Do not automatically recalculate previously recorded work dates, hours, or
+allocations when the project zone changes.
+Supervisors may still make audited corrections under the existing rules.
+
+## Clock discrepancy review
+
+Clock discrepancies are review signals, not proof of fraud, and must not block
+punch submission or alter raw timestamps:
+
+- When connected, compare the device and server clocks with network-delay
+  uncertainty. Flag `CLOCK_OFFSET` only if the entire plausible offset range is
+  more than two minutes ahead or behind. An inconclusive or unavailable
+  comparison is not a verified clock error.
+- Flag `FUTURE_PUNCH` when a device-recorded punch time is more than two
+  minutes later than its server receipt time. Flag `CHECKOUT_BEFORE_CHECKIN`
+  when the paired checkout time precedes the check-in time.
+- For offline punches, retain the original capture time. A clock comparison at
+  synchronization describes the clock at that later moment; it does not prove
+  what the offset was at capture. Synchronization delay alone is not an error.
+
+Preserve the signal type, detection time, and available evidence, including the
+offset range for a clock comparison, and show them to the supervisor. The
+authorized reviewer examines the evidence and may approve or adjust hours with a reason,
+or leave the case pending when evidence is insufficient. Record the review
+outcome, reviewer, time, and reason. Approval and adjustment remain subject to
+daily reconciliation and audit requirements; never overwrite the raw punches
+or GPS. Do not derive a negative duration from an inverted interval; leave the
+case pending if its work date or hours cannot be determined from the evidence.
+
+## Daily hours reconciliation
+
+Each attendance record represents one check-in/check-out interval. Split an
+interval at each midnight in the project's time zone into daily portions,
+without changing the original punches or GPS telemetry. Calculate each portion
+from actual elapsed time between instants, including daylight-saving
+transitions. For example, a 22:00 to 02:00 interval with no clock change has
+two hours on each local date. The authorized reviewer reviews and approves hours for
+each date; the raw split is not an approval.
+
+Preserve actual elapsed time at the precision of the recorded timestamps and
+express it in minutes, including fractional minutes when needed. For example,
+four hours, seven minutes, and thirty seconds is 247.5 minutes. Do not
+automatically round time to 15-minute blocks or discard smaller fractions.
+The authorized reviewer may adjust approved hours with a reason; retain the raw times
+and audit the adjustment. Use exact duration arithmetic for reconciliation so
+representation or display precision does not add or remove time.
+
+For each project, worker, and work date, the daily approved total is the sum
+of the approved hours in the corresponding daily portions across attendance
+records. A portion contributes zero until approved. For example, intervals from
+08:00 to 12:00 and 13:00 to 17:00 can be recorded separately; if the supervisor
+approves four hours for each, the daily approved total is eight hours.
+
+Use one `LaborAllocation` record per project, worker, and work date, enforced
+by a unique compound index on those fields. Its embedded list contains the
+work-package allocations for that day. When hours are approved for a day
+without a record, create it in the same atomic operation with those hours
+unallocated. Subsequent approvals and allocation changes update that record
+and preserve its audit history.
+
+The assigned supervisor approves and allocates workers' hours. An admin approves
+and allocates the assigned supervisor's own hours; the supervisor cannot review
+or allocate their own attendance. The same role rule applies to clock and GPS
+attendance review. A supervisor recording hours has a `workerType` and uses the
+same rate history, immutable punches, GPS, reconciliation, and audit rules as
+other personnel. `workerId` may therefore identify the assigned supervisor,
+without granting them the `worker` role or adding them to `assignedWorkerIds`.
+Authorize these operations against current Clerk membership and role and the
+project's assignments.
+
+The authorized reviewer approves hours before allocating them to work packages.
+Unassigned approved hours automatically remain unallocated. Allocations must
+never exceed the daily approved total, and unallocated hours count toward total
+labor cost, not work-package productivity.
+
+- If approved hours increase, the increase is unallocated until the supervisor
+  assigns it.
+- If approved hours decrease, unallocated hours decrease accordingly. If the new
+  approved total is below the hours already allocated, the authorized reviewer must
+  correct allocations in the same operation; the system must not automatically
+  reduce package allocations.
+- Save approval and allocation changes, including their audit entries, atomically
+  so the balance cannot be persisted in an inconsistent state. When an operation
+  changes multiple daily portions, reconcile all affected daily balances in
+  the same transaction. Record the responsible supervisor or admin, date and time, work
+  date, and reason for each change. Preserve the original raw punches and GPS
+  telemetry.
+
+## Historical costs
+
+Keep a history of labor rates and their server-recorded effective times. A rate
+change takes effect when the admin confirms it and applies to shifts starting at
+or after that time. Each shift retains the rate effective at its check-in for
+the entire interval, including portions on later dates; a change during the
+shift applies only to subsequent shifts. Select the rate based on when the
+shift started, not when it was synchronized or approved. For example, a shift
+started on Monday at $20 per hour retains that rate if submitted on Wednesday
+after the rate increased to $25 on Tuesday.
+
+Retain the applied rate and resulting labor cost for historical work. A daily
+balance may contain hours from shifts with different rates; calculate their
+costs using each shift's own rate, including unallocated hours. Do not silently
+recalculate historical costs when rates change.
+
+When a worker's approved hours for a project and day include shifts with
+different rates, the admin manually consolidates the daily labor cost by
+assigning amounts to work packages and to unallocated hours. The amounts must
+sum to the day's total cost, calculated from each shift's approved hours and
+rate. This does not change the supervisor's hour allocations. Only an admin
+may confirm or amend this distribution; record the previous and new amounts,
+admin, time, and reason.
+
+If approved hours, applicable rates, or hour allocations change, mark any
+affected consolidation as needing admin review in the same operation. Keep
+its history, but do not present its distribution as current until reconfirmed.
+
+Only an admin may correct a historical rate. Record the previous and corrected
+rate, responsible admin, time, and reason; update affected costs and the audit
+record atomically without changing raw punches, GPS, or approved hours.
+
+Retain each saved material quote's prices as quoted. When an admin confirms an
+external purchase, record the items, quantities, units, and prices actually
+paid separately from the non-binding quote prices. Later prices apply to new
+purchases and do not overwrite those historical records. A quote or purchase
+confirmation does not record material consumption or manage inventory.
+
+## MVP implementation checks
+
+The existing `MaterialQuote` fields identify quote-level sources and dates and
+the supplier for each line. Additional per-line provenance or freshness fields
+are not required for the MVP.
+
+Enforce and verify immutable raw punches and GPS telemetry, approval audit
+history, references, validation, and indexes on every applicable write path.
