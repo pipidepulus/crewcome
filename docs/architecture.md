@@ -88,6 +88,14 @@ or a stale local role copy. Map Clerk organization roles explicitly to the
 three application roles. If current membership or role cannot be verified,
 deny access and report the error rather than falling back to cached permissions.
 
+The public landing page supports self-registration for the existing company.
+Successful registration grants the new account `admin` membership in the
+single Clerk organization automatically. This is not an isolated customer
+workspace: any registrant receives access to company-wide administrative
+data. If membership provisioning or verification fails, deny access and
+surface the error. Continue to verify the current membership and role in every
+user-facing handler and action; no Clerk synchronization webhook is required.
+
 MongoDB `UserProfile` records hold application-specific data and a Clerk user
 ID, not synchronized Clerk names, emails, roles, or account status. Retrieve
 those identity details from Clerk when needed. Create the application profile

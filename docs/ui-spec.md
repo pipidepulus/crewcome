@@ -4,6 +4,21 @@ Images in `assets/` are examples only and are not the visual specification for t
 
 All UI surfaces use **Tailwind CSS + shadcn/ui** with English-only labels and Clerk role guards.
 
+## Public Landing Page
+
+The public landing page acts as a sales funnel as well as an entry point for
+the existing company. It presents crewcome's construction operations value,
+shows benefits for admins, supervisors, and workers, and provides calls to
+action to contact sales, sign in, and self-register. Use a responsive layout
+with a header, a concise hero section, role-oriented benefits, and a footer
+link to the manual.
+
+Self-registration creates an account for the existing company and
+automatically grants the registrant `admin` membership in its single
+organization. Every registrant can access all projects and administrative
+data; registration does not create a separate customer workspace. If account
+or membership setup fails, show the error and do not grant access.
+
 ## 1. Office Admin Desktop CRM (`/admin/*`)
 **Target Viewport**: Desktop (`>= 1024px`, persistent left sidebar + wide workspace).
 **Access**: `role === "admin"` only.

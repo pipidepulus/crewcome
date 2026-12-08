@@ -5,6 +5,8 @@
 **crewcome** is a single-company construction operations platform combining a **Desktop Web CRM** (Office Admins) and a **Mobile-First PWA** (single-jobsite Supervisors and Field Workers).
 
 - **Not** payroll software, **not** a multi-company SaaS, and **not** a purchasing/warehouse inventory system. Admins may record purchases completed outside the app.
+- The public landing page also serves as a sales funnel and offers self-registration for the existing company.
+- Anyone who self-registers automatically receives an `admin` role in the single organization and can access all company projects and administrative data.
 - Includes a pre-seeded active demo project (**40,000 SF Distribution Warehouse**) with an interactive map so users can inspect live reports alongside creating real projects.
 - Images in `assets/` are samples and examples only; they do not define the application's user interfaces.
 
