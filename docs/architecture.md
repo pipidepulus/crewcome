@@ -87,6 +87,15 @@ the applicable project assignment internally; do not rely solely on `proxy.ts`
 or a stale local role copy. Map Clerk organization roles explicitly to the
 three application roles. If current membership or role cannot be verified,
 deny access and report the error rather than falling back to cached permissions.
+The server-side role guard uses `CLERK_ORGANIZATION_ID` to identify the single
+company organization, reads its current membership directly from Clerk, and
+accepts only the mapped `org:admin`, `org:supervisor`, and `org:worker` roles.
+Missing configuration or a failed Clerk lookup denies access. This guard
+does not replace checking a user's assignment to a project.
+The Clerk proxy initializes authentication for application paths other than
+the public landing page and Next.js assets; it does not authorize requests.
+Every protected handler and action must still enforce membership, role, and
+project scope.
 
 The public landing page supports self-registration for the existing company.
 Successful registration grants the new account `admin` membership in the
@@ -216,6 +225,7 @@ These are planned configuration keys, not evidence that `.env.example` already e
 MONGODB_URI=mongodb+srv://...
 NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_...
 CLERK_SECRET_KEY=sk_test_...
+CLERK_ORGANIZATION_ID=org_...
 AI_GATEWAY_API_KEY=vck_...
 AI_PRIMARY_MODEL=openai/gpt-6-luna
 

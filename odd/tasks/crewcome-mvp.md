@@ -1,6 +1,6 @@
 # crewcome MVP implementation
 
-Branch: `feat/crewcome-mvp` (existing uncommitted work preserved).
+Branch: `feat/crewcome-mvp`.
 Delivery: `ask-on-risk`; test runner: Vitest. Forecast: over 400 authored lines.
 
 ## Specs
@@ -14,9 +14,9 @@ Delivery: `ask-on-risk`; test runner: Vitest. Forecast: over 400 authored lines.
 
 ## Tasks
 
-- **T1 · S1 · inline · partial · uncommitted:** Local Next.js foundation exists; build, lint, typecheck, and HTTP smoke test passed. Independent review corrections and Clerk dependency were checked. Commit with related documentation.
-- **T2 · S2 · inline · partial · uncommitted:** Clerk SDK installed; registration, organization membership, authorization and live integration remain unimplemented. No Clerk development instance is available yet.
-- **T3 · S3, S6 · inline · partial · uncommitted:** Pure reconciliation calculation and four passing tests exist. The initial RED was a missing module, not a failing business assertion; a behavior-level RED remains unproven. Attendance persistence, atomicity, authorization, and audit remain unimplemented.
+- **T1 · S1 · inline · done · `ce30259`:** Local Next.js foundation; build, lint, typecheck, and HTTP smoke test passed. Independent review corrections and Clerk dependency were checked. Risk: item 5 (new dependencies).
+- **T2 · S2 · inline · partial · `ce30259`:** Clerk SDK, proxy, and server-side membership and role guard are in place and tested with mocks. No handlers use the guard yet; registration, organization provisioning, project assignment enforcement, role-based entry, and live Clerk verification remain pending. No Clerk development instance is available yet. Risk: item 2 (authentication and authorization).
+- **T3 · S3, S6 · inline · partial · `ce30259`:** Pure reconciliation calculation and four passing tests exist. The initial RED was a missing module, not a failing business assertion; a behavior-level RED remains unproven. Attendance persistence, atomicity, authorization, and audit remain unimplemented.
 - **T4 · S4 · inline · pending · no commit:** Public landing, role-specific interfaces, and reproducible demo seed.
 - **T5 · S5, S6 · inline · pending · no commit:** Non-binding quotes, external purchase records, supplier adapters, and advisory AI workflows.
 
@@ -28,3 +28,8 @@ Delivery: `ask-on-risk`; test runner: Vitest. Forecast: over 400 authored lines.
 - **L4 — 2026-12-08:** User authorized creating `odd/tasks/crewcome-mvp.md`. A Clerk development instance is not yet available. npm packages were installed from the public registry with scripts disabled.
 - **L5 — Verification observed:** `npm run build`, `npm run lint`, `npm run typecheck`, `npm test` (four tests), and the local HTTP smoke task passed. No live Clerk integration test has run.
 - **L6 — 2026-12-08:** User requested that the next methodological step be stated and carried out. Created feature branch `feat/crewcome-mvp` without discarding existing work. The initial local foundation and partial T2/T3 work will be recorded together because their current scripts and dependencies are interdependent.
+- **L7 — 2026-12-08:** Committed the verified local foundation and existing partial T2/T3 work as `ce30259`. Next: T2, implement Clerk integration and fail-closed authorization; live verification requires a development instance.
+- **L8 — 2026-12-08:** User requested T2. Start with a tested server-side membership and role guard. Project assignment enforcement requires project data and remains pending; do not grant access based on a client-supplied project assignment.
+- **L9 — 2026-12-08:** For the membership and role guard, `npm test` first failed nine authorization assertions against the unimplemented guard, then passed all 13 tests after implementation. `npm run build`, `npm run lint`, and `npm run typecheck` passed. Live Clerk and project assignment checks remain pending.
+- **L10 — 2026-12-08:** Independent review found that Clerk middleware was missing. Added the proxy and tested its route matching: eight assertions first failed against an empty matcher; all 26 tests then passed. Build, lint, typecheck, and the public-page smoke test passed. The proxy does not replace per-handler authorization.
+- **L11 — 2026-12-08:** Independent recheck found no remaining middleware blocker. This is a partial T2 delivery, not a working sign-up or a replacement for project-scoped checks. Live authentication cannot yet be verified without a development instance.
