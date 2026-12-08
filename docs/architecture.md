@@ -99,9 +99,11 @@ project scope.
 
 The project authorization guard verifies the Clerk membership first, then
 checks the company, project, and applicable profile and assignment using a
-server-owned repository. The repository interface is defined, but its database
-implementation and integration into project handlers are still pending. Never
-construct repository results from request payloads.
+server-owned repository. The MongoDB repository reads string IDs from the
+`companies`, `projects`, and `userprofiles` collections, validates the fields
+it uses, and rejects duplicate company or profile identities. Integration
+into project handlers is still pending. Never construct repository results from
+request payloads.
 
 The public landing page supports self-registration for the existing company.
 Successful registration grants the new account `admin` membership in the
@@ -188,6 +190,9 @@ Open `http://localhost:3000`. To verify the local build, run
 `npm run build`, `npm run lint`, `npm run typecheck`, and `npm test`. The initial page is
 only the application foundation; the specified authentication and role-based
 workflows still need to be implemented.
+The MongoDB connection expects `MONGODB_URI`; it is not configured or tested
+against a live database yet. It reuses a Mongoose connection and attaches the
+MongoDB client to Vercel's pool management.
 GPS and service workers require a secure context. `localhost` is considered secure
 on the device accessing it; testing from a phone against a computer over the network
 requires a secure origin, such as HTTPS. See [MDN's secure context guidance](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Secure_Contexts).
