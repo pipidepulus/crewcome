@@ -54,7 +54,19 @@ export async function requireCompanyRole(
     );
   }
 
+  if (!Array.isArray(memberships?.data)) {
+    throw new AuthorizationError("UNAVAILABLE", "Invalid company membership response");
+  }
   const membership = memberships.data[0];
+  if (
+    memberships.data.length > 0 &&
+    (!membership ||
+      typeof membership.organization?.id !== "string" ||
+      typeof membership.publicUserData?.userId !== "string" ||
+      typeof membership.role !== "string")
+  ) {
+    throw new AuthorizationError("UNAVAILABLE", "Invalid company membership response");
+  }
   if (
     !membership ||
     membership.organization.id !== organizationId ||

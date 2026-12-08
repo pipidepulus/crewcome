@@ -1,0 +1,65 @@
+import { AuthorizationError, requireCompanyRole } from "./auth";
+import type { CompanyRole } from "./auth";
+
+export interface ProjectAccessRepository {
+  findCompany(clerkOrgId: string): Promise<{ id: string; clerkOrgId: string } | null>;
+  findProject(projectId: string): Promise<{
+    id: string;
+    companyId: string;
+    supervisorId: string;
+    assignedWorkerIds: string[];
+  } | null>;
+  findProfile(clerkUserId: string, companyId: string): Promise<{
+    id: string;
+    companyId: string;
+    clerkUserId: string;
+  } | null>;
+}
+
+export async function requireProjectAccess(
+  projectId: string,
+  allowedRoles: readonly CompanyRole[],
+  repository: ProjectAccessRepository,
+) {
+  const principal = await requireCompanyRole(allowedRoles);
+
+  try {
+    const company = await repository.findCompany(principal.organizationId);
+    if (!company?.id || company.clerkOrgId !== principal.organizationId) {
+      throw new AuthorizationError("FORBIDDEN", "Company access is required");
+    }
+
+    const project = await repository.findProject(projectId);
+    if (!projectId || !project || project.id !== projectId || project.companyId !== company.id) {
+      throw new AuthorizationError("FORBIDDEN", "Project access is required");
+    }
+
+    if (principal.role !== "admin") {
+      const profile = await repository.findProfile(principal.userId, company.id);
+      if (
+        !profile?.id ||
+        profile.clerkUserId !== principal.userId ||
+        profile.companyId !== company.id
+      ) {
+        throw new AuthorizationError("FORBIDDEN", "Project assignment is required");
+      }
+
+      const assigned = principal.role === "supervisor"
+        ? project.supervisorId === profile.id
+        : Array.isArray(project.assignedWorkerIds) &&
+          project.assignedWorkerIds.includes(profile.id);
+      if (!assigned) {
+        throw new AuthorizationError("FORBIDDEN", "Project assignment is required");
+      }
+    }
+
+    return { ...principal, projectId: project.id, companyId: company.id };
+  } catch (cause) {
+    if (cause instanceof AuthorizationError) throw cause;
+    throw new AuthorizationError(
+      "UNAVAILABLE",
+      "Unable to verify project access",
+      { cause },
+    );
+  }
+}

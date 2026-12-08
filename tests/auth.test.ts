@@ -106,6 +106,16 @@ describe("company authorization", () => {
     });
   });
 
+  it.each([
+    ["missing organization", [{ role: "org:admin" }]],
+    ["null entry", [null]],
+  ])("surfaces malformed membership data (%s) without granting access", async (_label, data) => {
+    clerk.membershipList.mockResolvedValue({ data });
+    await expect(requireCompanyRole(["admin"])).rejects.toMatchObject({
+      code: "UNAVAILABLE",
+    });
+  });
+
   it("surfaces session verification failure without querying membership", async () => {
     clerk.auth.mockRejectedValue(new Error("Session unavailable"));
     await expect(requireCompanyRole(["admin"])).rejects.toMatchObject({

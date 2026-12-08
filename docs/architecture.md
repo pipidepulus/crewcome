@@ -97,6 +97,12 @@ the public landing page and Next.js assets; it does not authorize requests.
 Every protected handler and action must still enforce membership, role, and
 project scope.
 
+The project authorization guard verifies the Clerk membership first, then
+checks the company, project, and applicable profile and assignment using a
+server-owned repository. The repository interface is defined, but its database
+implementation and integration into project handlers are still pending. Never
+construct repository results from request payloads.
+
 The public landing page supports self-registration for the existing company.
 Successful registration grants the new account `admin` membership in the
 single Clerk organization automatically. This is not an isolated customer
