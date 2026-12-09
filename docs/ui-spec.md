@@ -15,7 +15,7 @@ link to the manual.
 
 Self-registration creates an account for the existing company and
 automatically grants the registrant `admin` membership in its single
-organization. Every registrant can access all projects and administrative
+organization after the primary email is verified. Every registrant can access all projects and administrative
 data; registration does not create a separate customer workspace. If account
 or membership setup fails, show the error and do not grant access.
 
