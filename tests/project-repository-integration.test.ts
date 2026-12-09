@@ -6,6 +6,7 @@ const services = vi.hoisted(() => ({
   company: vi.fn(),
   project: vi.fn(),
   profile: vi.fn(),
+  receipt: vi.fn(),
 }));
 
 vi.mock("@clerk/nextjs/server", () => ({
@@ -22,6 +23,7 @@ vi.mock("../src/lib/mongodb", () => ({
           return { find: () => ({ limit: () => ({ toArray: services.company }) }) };
         }
         if (name === "projects") return { findOne: services.project };
+        if (name === "registrationreceipts") return { findOne: services.receipt };
         if (name === "userprofiles") {
           return { find: () => ({ limit: () => ({ toArray: services.profile }) }) };
         }
@@ -40,12 +42,16 @@ beforeEach(() => {
   services.auth.mockResolvedValue({ userId: "clerk_user" });
   services.membershipList.mockResolvedValue({
     data: [{
+      id: "membership_1",
       role: "org:supervisor",
       organization: { id: "clerk_org" },
       publicUserData: { userId: "clerk_user" },
     }],
   });
   services.company.mockResolvedValue([{ _id: "company_1", clerkOrgId: "clerk_org" }]);
+  services.receipt.mockResolvedValue({
+    _id: "clerk_user", state: "completed", membershipId: "membership_1",
+  });
   services.project.mockResolvedValue({
     _id: "project_1", companyId: "company_1", supervisorId: "profile_1", assignedWorkerIds: [],
   });
