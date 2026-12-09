@@ -410,6 +410,10 @@ case pending if its work date or hours cannot be determined from the evidence.
 
 ## Daily hours reconciliation
 
+The isolated daily balance planner calculates proposed changes and audit data
+in exact milliseconds. It does not authorize reviewers, save records, or provide
+atomic transactions; the attendance workflow and persistence are not yet wired.
+
 Each attendance record represents one check-in/check-out interval. Split an
 interval at each midnight in the project's time zone into daily portions,
 without changing the original punches or GPS telemetry. Calculate each portion
