@@ -28,8 +28,14 @@ OpenAI self-serve fine-tuning, Agent Builder, and reusable platform prompts (`/v
 
 ## Material quantity and quote calculations
 
-These are specifications for future application functions, not an implemented
-calculator. The agent identifies the requested materials, dimensions, and
+The isolated calculators support rectangular measurements, length, supplied
+weight or weight per compatible quantity, direct quantities, optional waste,
+whole-package coverage, compatible units, and decimal-safe line totals in cents.
+Measured quantities retain exact
+rational precision when passed to line calculations. The calculators do not
+build quotes or contact suppliers. The remaining items below
+are specifications for future functions.
+The agent identifies the requested materials, dimensions, and
 units from the admin's input; it must not rely on model-generated arithmetic.
 The application validates inputs and executes the calculations. The admin
 reviews the inputs, quantities, units, sources, and resulting draft before
@@ -115,6 +121,8 @@ prices. Preserve both as historical records.
 If a saved quote has no external purchase confirmation 12 hours after
 `quotedAt`, alert the admin and request a new quote. The admin initiates any
 new request; do not silently query suppliers or replace the old snapshot.
+The isolated follow-up function determines whether that interval has elapsed;
+it does not schedule or send alerts.
 The 12-hour follow-up is not a supplier price guarantee and does not override
 an earlier supplier expiration or provider terms.
 
