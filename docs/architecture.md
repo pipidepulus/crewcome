@@ -92,6 +92,134 @@ company organization, reads its current membership directly from Clerk, and
 accepts only the mapped `org:admin`, `org:supervisor`, and `org:worker` roles.
 Missing configuration or a failed Clerk lookup denies access. This guard
 does not replace checking a user's assignment to a project.
+The current guard admits existing members using their verified Clerk role; it
+does not check provisioning receipts. Registration and the receipt-based
+membership services are disconnected. Before connecting them, the guard must
+require a completed receipt matching the Clerk membership, and existing members
+must be bootstrapped safely. Without that gate, an incomplete provisioning
+attempt could leave a Clerk membership with access.
+
+All membership creation, removal, and role changes must be managed through
+the app rather than directly in Clerk. The proposed flow records revocation
+before Clerk removal. Revocation and cleanup require review because an
+in-flight creation may finish after removal; an ambiguous attempt must not
+adopt an unrelated membership. If a completion response is lost, the service
+checks the matching receipt; if that check is unavailable, the result remains
+uncertain. Restoring an older database backup can restore an obsolete receipt.
+A restore gate and reconciliation procedure are required before enabling
+receipt-based access. The approved recovery approach is manual: block protected
+access throughout a restore, reconcile memberships and receipts, and reopen
+access only after review. The blocking mechanism and reconciliation procedure
+are not implemented; an old backup alone cannot establish which memberships
+were revoked after it was taken.
+
+A proposed recovery protocol uses a global gate and a transactional generation
+fence, but neither is implemented. A deterministic model demonstrates that
+restoring an old database while application clients can reach it can reinstate
+an old fence and let an already-admitted request write. The restored database
+must remain isolated until a fresh fence is installed; how to enforce and verify
+that isolation on Atlas and Vercel remains unproven. The model assumes atomic
+fence-and-data transactions and does not verify real database or Clerk behavior.
+Each recovery also needs a never-reused generation, a trusted baseline, and
+reconciliation of a frozen journal. Writes submitted before freezing can still
+finish or have an unknown outcome; a mechanism to stop new writes and prove
+that outstanding writes have settled is not implemented. An uncertain attempt
+or unverified baseline prevents reopening in the model.
+The model also assumes generation history and outstanding-write coordination
+survive process restarts in independent storage. That durable coordination is
+not implemented or established by the current insert-only journal.
+Additional simulations distinguish an operator-owned global gate from mutable
+application coordination, require both fence confirmations before closure, and
+leave ambiguous membership operations unresolved despite an operator review or
+a later membership lookup. These are modeled rules, not verified permissions
+or evidence that Atlas or Clerk enforce them.
+The model also assumes a correlated provider success can be recorded through a
+separate operator-controlled recovery evidence path after the normal journal is
+frozen, invalidating any earlier review. Neither that evidence path nor the
+availability and reliability of such correlation in Clerk has been established.
+An additional cutover model checks simulated closure, journal draining, public
+and private routes, existing connections, operator access, and confirmation of
+the fresh fence before routing. It demonstrates that a previously admitted
+request can write if an old connection reaches the restored fence before its
+replacement. Its route, credential, confirmation, and recovery-state values
+are assumed inputs. It tracks used generations across simulated restarts and
+rejects an earlier request after a different generation is installed, assuming
+the history survives independently. It is not evidence of real isolation,
+permissions, durable state, generation uniqueness, or atomic database behavior.
+Provider uncertainty still prevents reopening; Clerk support confirmation
+remains pending. The cutover model invalidates reconciliation and review when
+uncertainty is recorded or resolved and blocks reopening while any modeled
+operation remains uncertain. It assumes resolution evidence exists and does
+not implement a recovery evidence channel.
+
+The isolated recovery coordination primitives can write and read a blocked
+operator gate, reserve generation IDs, and record or page pending operation
+IDs. The disconnected initializer requests three collections with a strict
+identity validator and a non-partial, non-sparse unique `claimId` index. Each
+identity is required to equal `_id`; no injected uniqueness callback is used.
+Collection and index creation request majority acknowledgement. The initializer
+returns no stores if any collection or index creation fails.
+MongoDB may report success when an existing collection has the same options;
+the initializer rejects a nonempty collection observed during setup, but this
+check does not exclude concurrent writes or prove exclusive access. It cannot
+open an existing nonempty registry after restart, repair partial setup, or delete
+data; an operator must investigate an interrupted or uncertain setup.
+These constraints and their behavior during sharding have only been exercised
+with mocks, not MongoDB. They are not yet evidence that production storage,
+access controls, or topology changes are safe.
+
+Restricting index, validator and collection changes, preserving the complete
+registry, maintaining a single authoritative instance, and verifying effective
+privileges remain prerequisites. The initializer uses the provisioning database
+connection for the returned stores; it does not establish a separate least-
+privilege runtime identity and must not be used in production as-is. Writes request majority acknowledgement; a timeout
+leaves the outcome uncertain. The primitives have no reopening, operation
+resolution, or drain-certification method. They are disconnected from handlers,
+the existing journal, and live services: writing a blocked gate does not yet
+block application access, order concurrent operations, or prove that previous
+operations have settled. The operator collections and pending-operation
+collection require separately verified privileges and independent storage.
+Generation uniqueness also requires preserving the complete registry across
+restores. Subsequent pages also query for non-string identifiers so malformed
+records are validated rather than omitted by string cursor comparisons. This
+behavior is tested with mocks, not a live database. Gate reads validate the
+known fields and ignore additional fields without removing them. A paginated
+read is not proof of a drained or complete set.
+
+An isolated membership journal component records attempts and outcomes using
+insert-only operations and majority write acknowledgement. It can read an event
+by ID or page through one user's events or the whole journal; ID ordering is not
+operation order. Recovery must stop and drain journal writes before pagination.
+An isolated service records an acknowledged attempt before provisioning or
+revocation and records the outcome afterward; it is not connected to handlers
+or live services. A deterministic per-user, per-action attempt ID prevents a
+second operation after an attempt is recorded, including an uncertain result.
+This also blocks later attempts after a successful operation or a failed
+revocation receipt write; reviewed recovery and any future reactivation
+workflow must resolve that limitation before use. Events created by the service
+include the organization and any confirmed membership ID, but older journal
+entries may not contain the organization. Revocation remains review-required:
+a Clerk creation request may take effect after its caller reports an error and
+after removal has completed. The current Clerk-only guard cannot prevent that
+late membership from gaining access, so these operations must remain disconnected
+until an access gate and reconciliation procedure address it. The proposed
+deployment uses a separate Atlas cluster
+with independent backups and an application database role limited to inserts
+and reads; a privileged Atlas administrator can still alter the journal. Before
+integration, configure and verify the separate cluster, trusted initial
+baseline, operation ordering, ambiguous-outcome handling, restore gate, and
+reconciliation. Missing or uncertain evidence must not authorize access.
+Journal write-concern timeouts can leave the write outcome unknown. The journal
+connection requires `MONGODB_JOURNAL_URI` and bounds server selection, pool
+checkout, and socket waits; its configuration does not prove that the target
+cluster is separate from the application cluster. Atlas SRV and TXT DNS lookups
+occur before server selection. The journal connector returns an error after five
+seconds even if DNS is still pending; it does not cancel the driver's attempt.
+It blocks retries until that attempt settles and the client closes. A failed
+late cleanup is logged and blocks further attempts in that process. If the
+driver never settles, retries remain blocked until the process is restarted.
+Vercel `waitUntil` keeps cleanup running after a response only within the
+function's maximum duration; termination can still interrupt cleanup.
 The Clerk proxy initializes authentication for application paths other than
 the public landing page and Next.js assets; it does not authorize requests.
 Every protected handler and action must still enforce membership, role, and
@@ -108,7 +236,8 @@ repository results from request payloads.
 
 The public landing page supports self-registration for the existing company.
 Successful registration grants the new account `admin` membership in the
-single Clerk organization automatically. This is not an isolated customer
+single Clerk organization automatically, after its primary email is verified.
+This is not an isolated customer
 workspace: any registrant receives access to company-wide administrative
 data. If membership provisioning or verification fails, deny access and
 surface the error. Continue to verify the current membership and role in every
@@ -116,7 +245,9 @@ user-facing handler and action; no Clerk synchronization webhook is required.
 
 The local authentication skeleton exposes Clerk sign-in at `/sign-in`.
 Registration at `/sign-up` is explicitly unavailable until safe initial
-company membership provisioning is implemented. Sign-in does not transfer
+company membership provisioning is implemented. A signup must establish a
+trusted server-owned eligibility receipt before it can be claimed; that
+eligibility flow is not yet implemented. Sign-in does not transfer
 unknown OAuth users to sign-up. Clerk instance registration settings must
 also be reviewed before deployment. After sign-in, `/access` verifies the
 current company role and routes to its role-specific workspace. Those
@@ -229,6 +360,14 @@ must not delete or change server-retained raw records.
   allowing its local copy to be removed.
 
 Human review does not replace reliable synchronization or authorization.
+
+The disconnected attendance interval splitter uses the runtime's time-zone
+data and has not been validated for all historical dates or time-zone changes.
+One historical offset differs between the local ICU and system time-zone
+databases. Its hourly probing also assumes offset changes are not closer than
+an hour. Do not use the calculation for approvals until those limits and the
+deployment's time-zone data are resolved. It yields between batches for long
+intervals, but total processing time and output size remain unbounded.
 
 ## Implementation checks
 
