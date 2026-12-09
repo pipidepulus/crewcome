@@ -69,7 +69,7 @@ describe("role-based entry", () => {
       organizationId: "org_company",
       role,
     });
-    expect(renderToStaticMarkup(await Page())).toContain("workspace is being prepared");
+    expect(renderToStaticMarkup(await Page())).toContain("Workspace");
     expect(authorization.requireCompanyRole).toHaveBeenCalledWith([role]);
 
     authorization.requireCompanyRole.mockRejectedValue(

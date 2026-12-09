@@ -25,9 +25,10 @@ describe("authentication pages", () => {
     expect(markup).toContain("redirect: /access");
   });
 
-  it("shows that registration is unavailable rather than creating an unprovisioned account", () => {
-    expect(renderToStaticMarkup(<SignUpPage />)).toContain(
-      "Registration is not available yet",
-    );
+  it("shows the registration form rather than creating an unprovisioned account", () => {
+    const markup = renderToStaticMarkup(<SignUpPage />);
+    expect(markup).toContain("Create your account");
+    expect(markup).toContain("Email address");
+    expect(markup).toContain("Create account");
   });
 });
