@@ -12,7 +12,9 @@
   },
   "dependencies": {
     "@clerk/nextjs": "^7.12.4",
+    "@turf/turf": "^7.5.1",
     "@vercel/functions": "^3.0.0",
+    "maplibre-gl": "^6.21.0",
     "mongoose": "^9.0.0",
     "next": "^16.0.0",
     "react": "^19.0.0",
