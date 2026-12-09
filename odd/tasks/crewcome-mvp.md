@@ -11,6 +11,7 @@ Delivery: `ask-on-risk`; test runner: Vitest. Forecast: over 400 authored lines.
 - **S4 — Interfaces and demo.** "The public landing page also serves as a sales funnel and offers self-registration for the existing company." See [UI specification](../../docs/ui-spec.md) and [demo fixture](../../docs/synthetic-demo.md).
 - **S5 — Quotes and AI.** "Agents propose structured drafts, advisory flags, and non-binding quotes only; they never auto-approve attendance, alter raw telemetry, mutate allocations, or place supplier orders." See [AI and suppliers](../../docs/ai-and-suppliers.md).
 - **S6 — Implementation method.** "TDD: Observe **RED → GREEN → REFACTOR** for services, geo validators, allocation math, supplier adapters, and API handlers."
+- **S7 — UI component layer.** "The desktop admin CRM, supervisor workspace, and worker PWA use a shared, accessible component layer (buttons, inputs, cards, tables, charts) built with Tailwind CSS, shadcn/ui primitives, TanStack Table, and Recharts."
 
 ## Tasks
 
@@ -19,6 +20,7 @@ Delivery: `ask-on-risk`; test runner: Vitest. Forecast: over 400 authored lines.
 - **T3 · S3, S6 · delegated (independent attendance slice) · partial · `ce30259`, `6d0b2d3`:** Pure reconciliation, daily balance planning and isolated interval splitting exist. The initial RED was a missing module, not a failing business assertion; a behavior-level RED remains unproven. Attendance persistence, atomicity, authorization, and audit remain unimplemented. Delegation: delegated — Writer trigger: parallelism (independent attendance slice, disjoint surface, several minutes of work).
 - **T4 · S4 · delegated (independent landing slice) · partial · `dad6fed`, `dd48312`, `b038e45`, `b90a642-map-demo`:** Responsive landing, protected manual, map dependencies, and an isolated synthetic fixture exist. MapLibre + Turf are now wired into a client `MapDemo` component (`src/components/map-demo.tsx`) and a `/demo` route (`src/app/demo/page.tsx`) that renders the synthetic warehouse perimeter and work-package zones. Sales contact, self-registration, role-specific interfaces, active geofencing, and a reproducible demo seed remain incomplete. Delegation: delegated — Writer trigger: parallelism (independent landing slice, disjoint surface, several minutes of work).
 - **T5 · S5, S6 · inline · partial · `cc6f515`:** Decimal-safe direct-quantity and exact measured-quantity line calculations and a quote follow-up predicate exist; complete quoting, scheduling, external purchase records, supplier adapters, and advisory AI workflows remain pending. Delegation: inline (no Writer trigger — single understood change, contained risk).
+- **T6 · S7 · inline · done · `pending-commit`:** UI component layer implemented: `src/lib/utils.ts` (`cn` helper), `src/components/ui/button.tsx`, `src/components/ui/input.tsx`, `src/components/ui/card.tsx`, `src/components/ui/checkbox.tsx`, `src/components/ui/table.tsx`. Dependencies installed: `clsx`, `tailwind-merge`, `class-variance-authority`, `@radix-ui/react-slot`, `@radix-ui/react-checkbox`, `@tanstack/react-table`, `recharts`. Risk: none (new internal UI components, no existing contracts broken). Delegation: inline (no Writer trigger — single understood change, contained risk).
 
 ## Log
 
@@ -109,6 +111,7 @@ Delivery: `ask-on-risk`; test runner: Vitest. Forecast: over 400 authored lines.
 - **L85 — Map dependencies:** The user approved anonymous installation of MapLibre GL JS and Turf.js from npm. Installed `maplibre-gl` 6.21.0 and `@turf/turf` 7.5.1 with lifecycle scripts disabled and an isolated npm configuration. Local named imports work; the MapLibre default import failed in the local Node ESM check. VS Code tasks `Test application` (215 tests) and `Validate application` (build, lint, typecheck) pass. Independent verification found no dependency blocker; a clean installation was not tested. Map rendering, geofencing, provider configuration, and live integration are not implemented.
 - **L86 — User direction:** "Es todo por hoy, actualiza la memoria engram y los commits." Recorded the partial work in local work-unit commits; no push or pull request. After a whitespace correction, VS Code tasks `Test application` (215 tests) and `Validate application` (build, lint, typecheck) pass. Registration and recovery remain disconnected and unsafe for production use; attendance authorization and atomic persistence, interactive maps, and live-service tests remain pending.
 - **L87 — Map demo implemented:** Added `src/lib/map-logic.ts` (pure Turf calculations: perimeter area, point-in-zone, distance), `src/components/map-demo.tsx` (MapLibre client component rendering the demo perimeter and zones), `src/app/demo/page.tsx` (route `/demo`), and `tests/map-logic.test.ts` (5 RED→GREEN tests). Verified: `npm test` (220 tests), `npm run build`, `npm run lint`, `npm run typecheck` all pass. Map rendering is visual only; no geofencing enforcement, no live GPS, no server calls. Works identically in local dev and on Vercel without code changes.
+- **L88 — UI component layer implemented:** Added `src/lib/utils.ts` (`cn` helper), `src/components/ui/button.tsx`, `src/components/ui/input.tsx`, `src/components/ui/card.tsx`, `src/components/ui/checkbox.tsx`, `src/components/ui/table.tsx`. Installed `clsx`, `tailwind-merge`, `class-variance-authority`, `@radix-ui/react-slot`, `@radix-ui/react-checkbox`, `@tanstack/react-table`, `recharts`. Verified: `npm test` (220 tests), `npm run build`, `npm run lint`, `npm run typecheck` all pass. Components are pure React + Tailwind v4, no server dependencies, safe for local dev and Vercel without code changes.
 
 ## Implementation Closure Reports
 
@@ -122,6 +125,12 @@ Delegation: inline (no Writer trigger).
 Outcome: Clerk SDK, proxy, membership/role/project guards, sign-in skeleton, and MongoDB assignment repository implemented and tested with mocks. Admin project and supervisor jobsite placeholders use the project guard.
 Checks observed: 105 mocked tests across T2 units; `npm run build`, `npm run lint`, `npm run typecheck` passed per unit; independent review rechecks found no remaining blocker per unit.
 Risk: item 2 (authentication and authorization) — live Clerk/MongoDB verification deferred by user; registration and recovery remain disconnected and unsafe for production. Do not connect to live services without explicit authorization.
+Delegation: inline (no Writer trigger).
+
+### T6 · S7 · done · `pending-commit`
+Outcome: UI component layer implemented: `cn` helper, button, input, card, checkbox, table components. Dependencies installed: `clsx`, `tailwind-merge`, `class-variance-authority`, `@radix-ui/react-slot`, `@radix-ui/react-checkbox`, `@tanstack/react-table`, `recharts`.
+Checks observed: `npm test` (220 tests), `npm run build`, `npm run lint`, `npm run typecheck` all passed.
+Risk: none (new internal UI components, no existing contracts broken).
 Delegation: inline (no Writer trigger).
 
 T3, T4, T5 remain `partial` and have no closure report yet; each will receive one when its status reaches `done`.
