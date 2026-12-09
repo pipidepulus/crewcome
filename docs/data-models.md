@@ -19,7 +19,7 @@ document references and embedded data.
 
 ## Core Data Structures
 
-All models live in `src/models/` with matching validation schemas in `src/schemas/`.
+All models live in `src/lib/models/` with Zod validation schemas defined inline in each model file.
 
 
 ```typescript
