@@ -21,9 +21,10 @@ describe("public landing page", () => {
 
     expect(markup).toContain('href="/sign-in"');
     expect(markup).toContain('href="/sign-up"');
-    expect(markup).toContain("Registration is not available yet");
+    expect(markup).toContain("Register your company");
+    expect(markup).toContain("primary email is verified");
     expect(markup).toContain("Contact sales");
-    expect(markup).toContain("Sales contact is not available yet");
+    expect(markup).toContain("Send inquiry");
     expect(markup).toContain('href="/manual"');
   });
 });

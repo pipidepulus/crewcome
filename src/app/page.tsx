@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SalesContact } from "@/components/sales-contact";
 
 const roles = [
   {
@@ -53,10 +54,14 @@ export default function Home() {
                 Sign in
               </Link>
               <Link href="/sign-up" className="rounded-full border border-slate-300 bg-white px-6 py-3 text-sm font-semibold hover:border-slate-500">
-                Registration details
+                Register your company
               </Link>
             </div>
-            <p className="mt-4 text-sm text-slate-600">Registration is not available yet.</p>
+            <p className="mt-4 text-sm text-slate-600">
+              Self-registration grants an admin role after your primary email is
+              verified. Registration is not yet connected to live Clerk and
+              MongoDB services.
+            </p>
           </div>
           <aside className="rounded-3xl bg-slate-900 p-8 text-white sm:p-10">
             <p className="text-sm font-semibold uppercase tracking-[0.16em] text-orange-300">
@@ -89,11 +94,7 @@ export default function Home() {
         </section>
 
         <section className="mx-auto max-w-6xl px-6 py-16 sm:py-20">
-          <div className="rounded-3xl bg-orange-100 p-8 sm:p-10">
-            <h2 className="text-2xl font-semibold">Interested in crewcome?</h2>
-            <p className="mt-3 font-medium">Contact sales</p>
-            <p className="mt-1 text-sm text-slate-600">Sales contact is not available yet.</p>
-          </div>
+          <SalesContact />
         </section>
       </main>
 
