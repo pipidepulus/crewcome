@@ -6,7 +6,7 @@ interface RegistrationReceipt {
   state: "eligible" | "attempted" | "completed" | "revoked";
   createdAt: Date;
   attemptedAt?: Date;
-  membershipId?: string;
+  profileId?: string;
   completedAt?: Date;
   revokedAt?: Date;
 }
@@ -18,7 +18,7 @@ const receiptSchema = z.discriminatedUnion("state", [
   z.object({
     _id: z.string().min(1),
     state: z.literal("completed"),
-    membershipId: z.string().min(1),
+    profileId: z.string().min(1),
   }),
 ]);
 
@@ -56,20 +56,20 @@ export const registrationRepository = {
     if (record.state === "eligible") throw new Error("Registration could not be claimed");
     return record.state;
   },
-  async complete(userId: string, membershipId: string): Promise<void> {
-    if (!userId || !membershipId) throw new Error("Registration and membership identifiers are required");
+  async complete(userId: string, profileId: string): Promise<void> {
+    if (!userId || !profileId) throw new Error("Registration and profile identifiers are required");
     const collection = await receipts();
     const result = await collection.updateOne(
       { _id: userId, state: "attempted" },
-      { $set: { state: "completed", membershipId, completedAt: new Date() } },
+      { $set: { state: "completed", profileId, completedAt: new Date() } },
       { writeConcern: { w: "majority" } },
     );
     if (result.matchedCount !== 1) throw new Error("Registration receipt could not be completed");
   },
-  async allows(userId: string, membershipId: string): Promise<boolean> {
-    if (!userId || !membershipId) throw new Error("Registration and membership identifiers are required");
+  async allows(userId: string, profileId: string): Promise<boolean> {
+    if (!userId || !profileId) throw new Error("Registration and profile identifiers are required");
     const record = await readReceipt(userId);
-    return record?.state === "completed" && record.membershipId === membershipId;
+    return record?.state === "completed" && record.profileId === profileId;
   },
   async getReceiptState(userId: string): Promise<"eligible" | "attempted" | "completed" | "revoked" | "missing"> {
     const record = await readReceipt(userId);

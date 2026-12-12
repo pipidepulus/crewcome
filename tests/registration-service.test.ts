@@ -1,18 +1,19 @@
 import { expect, test } from "vitest";
 import {
   registerUser,
+  type CompanyRole,
   type RegisterUserInput,
 } from "../src/lib/registration-service";
 
 function makeServices({
   userExists = true,
   primaryEmailVerified = true,
-  createMembershipSucceeds = true,
+  createUserProfileSucceeds = true,
   saveReceiptSucceeds = true,
 }: {
   userExists?: boolean;
   primaryEmailVerified?: boolean;
-  createMembershipSucceeds?: boolean;
+  createUserProfileSucceeds?: boolean;
   saveReceiptSucceeds?: boolean;
 } = {}) {
   return {
@@ -33,12 +34,16 @@ function makeServices({
         ],
       };
     },
-    organizationExists: async () => true,
-    createMembership: async () => {
-      if (!createMembershipSucceeds) {
-        throw new Error("Clerk membership creation failed");
+    createUserProfile: async () => {
+      if (!createUserProfileSucceeds) {
+        throw new Error("User profile creation failed");
       }
-      return { id: "membership-1", role: "org:admin" };
+      return {
+        id: "profile-1",
+        clerkUserId: "user-1",
+        role: "admin",
+        companyId: "company-1",
+      } as { id: string; clerkUserId: string; role: CompanyRole; companyId: string };
     },
     saveReceipt: async () => {
       if (!saveReceiptSucceeds) {
@@ -53,6 +58,7 @@ test("rejects registration when primary email is not verified", async () => {
     userId: "user-1",
     email: "user@example.com",
     role: "admin",
+    companyId: "company-1",
   };
   const services = makeServices({ primaryEmailVerified: false });
   const result = await registerUser(input, services);
@@ -65,6 +71,7 @@ test("rejects registration when user does not exist", async () => {
     userId: "user-1",
     email: "user@example.com",
     role: "admin",
+    companyId: "company-1",
   };
   const services = makeServices({ userExists: false });
   const result = await registerUser(input, services);
@@ -77,6 +84,7 @@ test("successfully registers user with verified primary email", async () => {
     userId: "user-1",
     email: "user@example.com",
     role: "admin",
+    companyId: "company-1",
   };
   const receipts: Array<unknown> = [];
   const services = {
@@ -87,6 +95,6 @@ test("successfully registers user with verified primary email", async () => {
   };
   const result = await registerUser(input, services);
   expect(result.success).toBe(true);
-  expect(result.membershipId).toBe("membership-1");
+  expect(result.profileId).toBe("profile-1");
   expect(receipts).toHaveLength(1);
 });

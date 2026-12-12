@@ -4,10 +4,10 @@ import { provisionRegistration, recoverRegistration, revokeRegistration } from "
 const services = {
   getUser: vi.fn(),
   claim: vi.fn(),
-  createMembership: vi.fn(),
+  createUserProfile: vi.fn(),
   complete: vi.fn(),
   revoke: vi.fn(),
-  removeMembership: vi.fn(),
+  removeUserProfile: vi.fn(),
   getReceiptState: vi.fn(),
   receiptAllows: vi.fn(),
 };
@@ -24,20 +24,20 @@ describe("initial registration provisioning", () => {
       emailAddresses: [{ id: "email_1", verification: { status: "verified" } }],
     });
     services.claim.mockResolvedValue("new");
-    services.createMembership.mockResolvedValue({ id: "membership_1" });
+    services.createUserProfile.mockResolvedValue({ id: "profile_1" });
     services.complete.mockResolvedValue(undefined);
-    services.removeMembership.mockResolvedValue(undefined);
+    services.removeUserProfile.mockResolvedValue(undefined);
     services.getReceiptState.mockResolvedValue("attempted");
     services.receiptAllows.mockResolvedValue(false);
   });
 
-  it("verifies the primary email and claims before creating admin membership", async () => {
-    await expect(provisionRegistration("user_1", "org_company", services)).resolves.toBeUndefined();
+  it("verifies the primary email and claims before creating admin user profile", async () => {
+    await expect(provisionRegistration("user_1", "company_1", services)).resolves.toBeUndefined();
     expect(services.getUser).toHaveBeenCalledWith("user_1");
     expect(services.claim).toHaveBeenCalledWith("user_1");
-    expect(services.createMembership).toHaveBeenCalledWith("user_1", "org_company", "org:admin");
-    expect(services.complete).toHaveBeenCalledWith("user_1", "membership_1");
-    expect(services.claim.mock.invocationCallOrder[0]).toBeLessThan(services.createMembership.mock.invocationCallOrder[0]);
+    expect(services.createUserProfile).toHaveBeenCalledWith("user_1", "admin", "company_1");
+    expect(services.complete).toHaveBeenCalledWith("user_1", "profile_1");
+    expect(services.claim.mock.invocationCallOrder[0]).toBeLessThan(services.createUserProfile.mock.invocationCallOrder[0]);
   });
 
   it.each([
@@ -59,140 +59,130 @@ describe("initial registration provisioning", () => {
       emailAddresses: [{ id: "email_1", verification: { status: "verified" } }],
       ...fields,
     });
-    await expect(provisionRegistration("user_1", "org_company", services)).rejects.toThrow();
+    await expect(provisionRegistration("user_1", "company_1", services)).rejects.toThrow();
     expect(services.claim).not.toHaveBeenCalled();
-    expect(services.createMembership).not.toHaveBeenCalled();
+    expect(services.createUserProfile).not.toHaveBeenCalled();
   });
 
   it("does not grant again after a completed attempt", async () => {
     services.claim.mockResolvedValue("completed");
-    await expect(provisionRegistration("user_1", "org_company", services)).resolves.toBeUndefined();
-    expect(services.createMembership).not.toHaveBeenCalled();
+    await expect(provisionRegistration("user_1", "company_1", services)).resolves.toBeUndefined();
+    expect(services.createUserProfile).not.toHaveBeenCalled();
   });
 
-  it("never creates a membership after an earlier revocation", async () => {
+  it("never creates a user profile after an earlier revocation", async () => {
     services.claim.mockResolvedValue("revoked");
-    await expect(provisionRegistration("user_1", "org_company", services)).rejects.toThrow();
-    expect(services.createMembership).not.toHaveBeenCalled();
+    await expect(provisionRegistration("user_1", "company_1", services)).rejects.toThrow();
+    expect(services.createUserProfile).not.toHaveBeenCalled();
   });
 
-  it("never creates a membership without a trusted registration authorization", async () => {
+  it("never creates a user profile without a trusted registration authorization", async () => {
     services.claim.mockResolvedValue("missing");
-    await expect(provisionRegistration("user_1", "org_company", services)).rejects.toThrow();
-    expect(services.createMembership).not.toHaveBeenCalled();
+    await expect(provisionRegistration("user_1", "company_1", services)).rejects.toThrow();
+    expect(services.createUserProfile).not.toHaveBeenCalled();
   });
 
-  it("records revocation before removing the Clerk membership", async () => {
-    await expect(revokeRegistration("user_1", "org_company", services)).resolves.toBe("review_required");
+  it("records revocation before removing the user profile", async () => {
+    await expect(revokeRegistration("user_1", services)).resolves.toBe("review_required");
     expect(services.revoke).toHaveBeenCalledWith("user_1");
-    expect(services.removeMembership).toHaveBeenCalledWith("user_1", "org_company");
-    expect(services.revoke.mock.invocationCallOrder[0]).toBeLessThan(services.removeMembership.mock.invocationCallOrder[0]);
+    expect(services.removeUserProfile).toHaveBeenCalledWith("user_1");
+    expect(services.revoke.mock.invocationCallOrder[0]).toBeLessThan(services.removeUserProfile.mock.invocationCallOrder[0]);
   });
 
-  it("does not remove membership if revocation cannot be recorded", async () => {
+  it("does not remove user profile if revocation cannot be recorded", async () => {
     services.revoke.mockRejectedValue(new Error("Database unavailable"));
-    await expect(revokeRegistration("user_1", "org_company", services)).rejects.toThrow();
-    expect(services.removeMembership).not.toHaveBeenCalled();
+    await expect(revokeRegistration("user_1", services)).rejects.toThrow();
+    expect(services.removeUserProfile).not.toHaveBeenCalled();
   });
 
-  it("does not complete provisioning if revocation wins while Clerk is creating membership", async () => {
+  it("does not complete provisioning if revocation wins while creation is in flight", async () => {
     let releaseCreation: () => void = () => {};
     let notifyStarted: () => void = () => {};
     const creationStarted = new Promise<void>((resolve) => { notifyStarted = resolve; });
     const continueCreation = new Promise<void>((resolve) => { releaseCreation = resolve; });
     let state: "attempted" | "revoked" = "attempted";
-    let membershipExists = false;
+    let profileExists = false;
     const concurrent = {
       ...services,
-      createMembership: vi.fn(async () => {
+      createUserProfile: vi.fn(async () => {
         notifyStarted();
         await continueCreation;
-        membershipExists = true;
-        return { id: "membership_1" };
+        profileExists = true;
+        return { id: "profile_1" };
       }),
       complete: vi.fn(async () => {
         if (state !== "attempted") throw new Error("Registration receipt could not be completed");
       }),
       revoke: vi.fn(async () => { state = "revoked"; }),
       getReceiptState: vi.fn(async () => state),
-      removeMembership: vi.fn(async () => { membershipExists = false; }),
+      removeUserProfile: vi.fn(async () => { profileExists = false; }),
     };
-    const provisioning = provisionRegistration("user_1", "org_company", concurrent);
+    const provisioning = provisionRegistration("user_1", "company_1", concurrent);
     await creationStarted;
-    await revokeRegistration("user_1", "org_company", concurrent);
+    await revokeRegistration("user_1", concurrent);
     releaseCreation();
     await expect(provisioning).rejects.toThrow("Registration receipt could not be completed");
     expect(state).toBe("revoked");
-    expect(membershipExists).toBe(false);
-    expect(concurrent.removeMembership).toHaveBeenCalledTimes(2);
+    expect(profileExists).toBe(false);
+    expect(concurrent.removeUserProfile).toHaveBeenCalledTimes(2);
   });
 
   it("retries cleanup when a revoked in-flight creation has an ambiguous result", async () => {
-    services.createMembership.mockRejectedValue(new Error("Clerk response lost"));
+    services.createUserProfile.mockRejectedValue(new Error("Database response lost"));
     services.getReceiptState.mockResolvedValue("revoked");
-    await expect(provisionRegistration("user_1", "org_company", services)).rejects.toThrow("Clerk response lost");
-    expect(services.removeMembership).toHaveBeenCalledWith("user_1", "org_company");
+    await expect(provisionRegistration("user_1", "company_1", services)).rejects.toThrow("Database response lost");
+    expect(services.removeUserProfile).toHaveBeenCalledWith("user_1");
     expect(services.complete).not.toHaveBeenCalled();
   });
 
-  it("retries cleanup when a revoked in-flight creation returns an invalid membership", async () => {
-    services.createMembership.mockResolvedValue({ id: 123 });
+  it("retries cleanup when a revoked in-flight creation returns an invalid profile", async () => {
+    services.createUserProfile.mockResolvedValue({ id: 123 });
     services.getReceiptState.mockResolvedValue("revoked");
-    await expect(provisionRegistration("user_1", "org_company", services)).rejects.toThrow("Clerk did not return a membership identifier");
-    expect(services.removeMembership).toHaveBeenCalledWith("user_1", "org_company");
+    await expect(provisionRegistration("user_1", "company_1", services)).rejects.toThrow("MongoDB did not return a user profile identifier");
+    expect(services.removeUserProfile).toHaveBeenCalledWith("user_1");
     expect(services.complete).not.toHaveBeenCalled();
   });
 
   it("does not retry an uncertain or concurrent attempt", async () => {
     services.claim.mockResolvedValue("attempted");
-    await expect(provisionRegistration("user_1", "org_company", services)).rejects.toThrow();
-    expect(services.createMembership).not.toHaveBeenCalled();
+    await expect(provisionRegistration("user_1", "company_1", services)).rejects.toThrow();
+    expect(services.createUserProfile).not.toHaveBeenCalled();
   });
 
-  it("does not adopt an unrelated admin membership after an ambiguous attempt", async () => {
-    services.getReceiptState.mockResolvedValue("attempted");
-    const findMembership = vi.fn().mockResolvedValue({ id: "unrelated", role: "org:admin" });
-    const recoveryServices = { ...services, findMembership };
-    await expect(recoverRegistration("user_1", "org_company", recoveryServices)).rejects.toThrow("administrator review");
-    expect(findMembership).not.toHaveBeenCalled();
-    expect(services.complete).not.toHaveBeenCalled();
-    expect(services.createMembership).not.toHaveBeenCalled();
-  });
-
-  it("retries removal for a revoked registration without creating a membership", async () => {
+  it("retries removal for a revoked registration without creating a user profile", async () => {
     services.getReceiptState.mockResolvedValue("revoked");
-    await expect(recoverRegistration("user_1", "org_company", services)).resolves.toBe("review_required");
-    expect(services.removeMembership).toHaveBeenCalledWith("user_1", "org_company");
-    expect(services.createMembership).not.toHaveBeenCalled();
+    await expect(recoverRegistration("user_1", services)).resolves.toBe("review_required");
+    expect(services.removeUserProfile).toHaveBeenCalledWith("user_1");
+    expect(services.createUserProfile).not.toHaveBeenCalled();
   });
 
-  it("does not mark a failed membership attempt complete", async () => {
-    services.createMembership.mockRejectedValue(new Error("Clerk unavailable"));
-    await expect(provisionRegistration("user_1", "org_company", services)).rejects.toThrow("Clerk unavailable");
+  it("does not mark a failed profile attempt complete", async () => {
+    services.createUserProfile.mockRejectedValue(new Error("Database unavailable"));
+    await expect(provisionRegistration("user_1", "company_1", services)).rejects.toThrow("Database unavailable");
     expect(services.complete).not.toHaveBeenCalled();
   });
 
-  it("reports both the completion and revocation cleanup failures", async () => {
+  it("reports both the completion and removal cleanup failures", async () => {
     services.complete.mockRejectedValue(new Error("Receipt update failed"));
     services.getReceiptState.mockResolvedValue("revoked");
-    services.removeMembership.mockRejectedValue(new Error("Clerk removal failed"));
-    await expect(provisionRegistration("user_1", "org_company", services)).rejects.toMatchObject({
-      message: "Registration failed and revocation cleanup requires review",
-      errors: [expect.objectContaining({ message: "Receipt update failed" }), expect.objectContaining({ message: "Clerk removal failed" })],
+    services.removeUserProfile.mockRejectedValue(new Error("Database removal failed"));
+    await expect(provisionRegistration("user_1", "company_1", services)).rejects.toMatchObject({
+      message: "Registration failed and cleanup requires review",
+      errors: [expect.objectContaining({ message: "Receipt update failed" }), expect.objectContaining({ message: "Database removal failed" })],
     });
   });
 
   it("reconciles an ambiguous completion when the matching receipt was committed", async () => {
     services.complete.mockRejectedValue(new Error("Response lost"));
     services.receiptAllows.mockResolvedValue(true);
-    await expect(provisionRegistration("user_1", "org_company", services)).resolves.toBeUndefined();
-    expect(services.receiptAllows).toHaveBeenCalledWith("user_1", "membership_1");
-    expect(services.removeMembership).not.toHaveBeenCalled();
+    await expect(provisionRegistration("user_1", "company_1", services)).resolves.toBeUndefined();
+    expect(services.receiptAllows).toHaveBeenCalledWith("user_1", "profile_1");
+    expect(services.removeUserProfile).not.toHaveBeenCalled();
   });
 
-  it("does not complete a receipt for a malformed membership identifier", async () => {
-    services.createMembership.mockResolvedValue({ id: 123 });
-    await expect(provisionRegistration("user_1", "org_company", services)).rejects.toThrow();
+  it("does not complete a receipt for a malformed profile identifier", async () => {
+    services.createUserProfile.mockResolvedValue({ id: 123 });
+    await expect(provisionRegistration("user_1", "company_1", services)).rejects.toThrow();
     expect(services.complete).not.toHaveBeenCalled();
   });
 });

@@ -18,7 +18,7 @@ const generationSchema = z.object({
 }).strict();
 const pendingFields = z.object({
   userId: z.string().min(1),
-  organizationId: z.string().min(1),
+  companyId: z.string().min(1),
   actorId: z.string().min(1),
   action: z.enum(["registration", "revocation"]),
   recordedAt: z.date(),

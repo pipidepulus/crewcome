@@ -27,30 +27,29 @@ interface RegistrationUser {
 export interface RegistrationServices {
   getUser(userId: string): Promise<RegistrationUser>;
   claim(userId: string): Promise<"new" | "attempted" | "completed" | "revoked" | "missing">;
-  createMembership(
-    userId: string,
-    organizationId: string,
-    role: "org:admin",
+  createUserProfile(
+    clerkUserId: string,
+    role: "admin" | "supervisor" | "worker",
+    companyId: string,
   ): Promise<{ id: string }>;
-  complete(userId: string, membershipId: string): Promise<void>;
-  receiptAllows(userId: string, membershipId: string): Promise<boolean>;
+  complete(userId: string, profileId: string): Promise<void>;
+  receiptAllows(userId: string, profileId: string): Promise<boolean>;
   getReceiptState(userId: string): Promise<"eligible" | "attempted" | "completed" | "revoked" | "missing">;
-  removeMembership(userId: string, organizationId: string): Promise<void>;
+  removeUserProfile(clerkUserId: string): Promise<void>;
 }
 
 export async function revokeRegistration(
   userId: string,
-  organizationId: string,
   services: {
     revoke(userId: string): Promise<void>;
-    removeMembership(userId: string, organizationId: string): Promise<void>;
+    removeUserProfile(clerkUserId: string): Promise<void>;
   },
 ): Promise<"review_required"> {
-  if (!userId || !organizationId) {
-    throw new Error("Registration identity and organization are required");
+  if (!userId) {
+    throw new Error("Registration identity is required");
   }
   await services.revoke(userId);
-  await services.removeMembership(userId, organizationId);
+  await services.removeUserProfile(userId);
   return "review_required";
 }
 
@@ -77,20 +76,16 @@ async function requireEligibleUser(userId: string, services: RegistrationService
 
 async function finishRegistration(
   userId: string,
-  organizationId: string,
-  membershipId: string,
+  profileId: string,
   services: RegistrationServices,
 ): Promise<void> {
   try {
-    await services.complete(userId, membershipId);
+    await services.complete(userId, profileId);
   } catch (cause) {
     try {
-      if (await services.receiptAllows(userId, membershipId)) return;
-      if (await services.getReceiptState(userId) === "revoked") {
-        await services.removeMembership(userId, organizationId);
-      }
+      if (await services.receiptAllows(userId, profileId)) return;
     } catch (cleanupError) {
-      throw new AggregateError([cause, cleanupError], "Registration failed and revocation cleanup requires review");
+      throw new AggregateError([cause, cleanupError], "Registration failed and cleanup requires review");
     }
     throw cause;
   }
@@ -98,15 +93,14 @@ async function finishRegistration(
 
 export async function recoverRegistration(
   userId: string,
-  organizationId: string,
-  services: Pick<RegistrationServices, "getReceiptState" | "removeMembership">,
+  services: Pick<RegistrationServices, "getReceiptState" | "removeUserProfile">,
 ): Promise<"review_required"> {
-  if (!userId || !organizationId) {
-    throw new Error("Registration identity and organization are required");
+  if (!userId) {
+    throw new Error("Registration identity is required");
   }
   const state = await services.getReceiptState(userId);
   if (state === "revoked") {
-    await services.removeMembership(userId, organizationId);
+    await services.removeUserProfile(userId);
     return "review_required";
   }
   throw new Error("Registration requires administrator review");
@@ -114,11 +108,11 @@ export async function recoverRegistration(
 
 export async function provisionRegistration(
   userId: string,
-  organizationId: string,
+  companyId: string,
   services: RegistrationServices,
 ): Promise<void> {
-  if (!userId || !organizationId) {
-    throw new Error("Registration identity and organization are required");
+  if (!userId || !companyId) {
+    throw new Error("Registration identity and company are required");
   }
   await requireEligibleUser(userId, services);
 
@@ -128,21 +122,32 @@ export async function provisionRegistration(
     throw new Error("Registration requires administrator review");
   }
 
-  let membership: { id: string };
+  let profile: { id: string };
   try {
-    membership = await services.createMembership(userId, organizationId, "org:admin");
-    if (typeof membership?.id !== "string" || !membership.id) {
-      throw new Error("Clerk did not return a membership identifier");
+    profile = await services.createUserProfile(userId, "admin", companyId);
+    if (typeof profile?.id !== "string" || !profile.id) {
+      throw new Error("MongoDB did not return a user profile identifier");
     }
   } catch (cause) {
     try {
       if (await services.getReceiptState(userId) === "revoked") {
-        await services.removeMembership(userId, organizationId);
+        await services.removeUserProfile(userId);
       }
     } catch (cleanupError) {
-      throw new AggregateError([cause, cleanupError], "Registration failed and revocation cleanup requires review");
+      throw new AggregateError([cause, cleanupError], "Registration failed and cleanup requires review");
     }
     throw cause;
   }
-  await finishRegistration(userId, organizationId, membership.id, services);
+  try {
+    await finishRegistration(userId, profile.id, services);
+  } catch (cause) {
+    try {
+      if (await services.getReceiptState(userId) === "revoked") {
+        await services.removeUserProfile(userId);
+      }
+    } catch (cleanupError) {
+      throw new AggregateError([cause, cleanupError], "Registration failed and cleanup requires review");
+    }
+    throw cause;
+  }
 }

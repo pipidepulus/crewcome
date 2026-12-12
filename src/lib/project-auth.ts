@@ -1,8 +1,8 @@
 import { AuthorizationError, requireCompanyRole } from "./auth";
-import type { CompanyRole } from "./auth";
+import type { CompanyRole, AuthorizationPrincipal } from "./auth";
 
 export interface ProjectAccessRepository {
-  findCompany(clerkOrgId: string): Promise<{ id: string; clerkOrgId: string } | null>;
+  findCompany(companyId: string): Promise<{ id: string } | null>;
   findProject(projectId: string): Promise<{
     id: string;
     companyId: string;
@@ -20,17 +20,22 @@ export async function requireProjectAccess(
   projectId: string,
   allowedRoles: readonly CompanyRole[],
   repository: ProjectAccessRepository,
-) {
+): Promise<AuthorizationPrincipal & { projectId: string; companyId: string }> {
   const principal = await requireCompanyRole(allowedRoles);
 
   try {
-    const company = await repository.findCompany(principal.organizationId);
-    if (!company?.id || company.clerkOrgId !== principal.organizationId) {
+    const company = await repository.findCompany(principal.companyId);
+    if (!company?.id) {
       throw new AuthorizationError("FORBIDDEN", "Company access is required");
     }
 
     const project = await repository.findProject(projectId);
-    if (!projectId || !project || project.id !== projectId || project.companyId !== company.id) {
+    if (
+      !projectId ||
+      !project ||
+      project.id !== projectId ||
+      project.companyId !== company.id
+    ) {
       throw new AuthorizationError("FORBIDDEN", "Project access is required");
     }
 

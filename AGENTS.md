@@ -18,7 +18,7 @@
 |---|---|
 | Web & PWA | Next.js 16 (App Router, `proxy.ts`), React 19, TypeScript (strict) |
 | Hosting | Vercel (`@vercel/functions` `attachDatabasePool`) |
-| Auth & RBAC | Clerk (`@clerk/nextjs` via Vercel Marketplace; single Org, roles: `admin`, `supervisor`, `worker`) |
+| Auth & RBAC | Clerk (`@clerk/nextjs` via Vercel Marketplace; identity only, roles stored in MongoDB `UserProfile`: `admin`, `supervisor`, `worker`) |
 | Database & Spatial | MongoDB Atlas (Mongoose, GeoJSON + `2dsphere` indexes, ACID transactions) |
 | Maps & Geofencing | MapLibre GL JS + OpenFreeMap + GeoJSON + Turf.js |
 | AI Gateway & Models | Vercel AI Gateway (BYOK + OIDC) + OpenAI Responses API (`openai/gpt-6-luna` only) |
@@ -47,7 +47,7 @@
    - `admin` (Office Desktop `/admin`): Multi-project management, map geofence drawing, assigning **exactly one `supervisorId` per project**, assigning workers, setting USD labor rates, approving and allocating the supervisor's own hours, cross-project reporting/exports, and **US material quoting**.
    - `supervisor` (Field `/supervisor`): Scoped strictly to assigned project(s) (`project.supervisorId === user._id`). **Field-only duties**: record own punches, approve/adjust worker punches, allocate worker daily labor hours, validate production & GPS flags. The supervisor cannot approve or allocate their own hours. Zero admin, zero rate editing, zero material quoting.
    - `worker` (Mobile PWA `/field`): Assigned project only; submits attendance punches and production reports.
-2. **Authorization**: Enforce Clerk `auth()`, current Clerk organization membership and role, and applicable project assignment inside **every user-facing** Route Handler and Server Action (never rely solely on `proxy.ts`). Clerk is the source of truth for identity and roles; query it directly rather than synchronizing a local copy with webhooks. Deny access and surface an error if the current membership or role cannot be verified.
+2. **Authorization**: Enforce Clerk `auth()`, current user role from MongoDB `UserProfile`, and applicable project assignment inside **every user-facing** Route Handler and Server Action (never rely solely on `proxy.ts`). Clerk is the source of truth for identity; MongoDB `UserProfile` is the source of truth for role. Query both directly. Deny access and surface an error if the current session or role cannot be verified.
 3. **Geolocation & Audit**:
    - On-demand GPS capture on submit only (no continuous background tracking).
    - Never delete or overwrite raw worker punches or raw GPS telemetry (`lat`, `lng`, `accuracyMeters`, `deviceCapturedAt`).

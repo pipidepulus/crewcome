@@ -5,13 +5,13 @@ import type { RegistrationServices } from "./registration-provisioning";
 
 const requestSchema = z.object({
   userId: z.string().min(1),
-  organizationId: z.string().min(1),
+  companyId: z.string().min(1),
   actorId: z.string().min(1),
 }).strict();
 
 type Request = z.infer<typeof requestSchema>;
 type Journal = Pick<ReturnType<typeof createMembershipJournal>, "append">;
-type RevocationServices = Pick<RegistrationServices, "removeMembership"> & {
+type RevocationServices = Pick<RegistrationServices, "removeUserProfile"> & {
   revoke(userId: string): Promise<void>;
 };
 
@@ -19,13 +19,13 @@ async function runJournaled<T>(
   request: Request,
   journal: Journal,
   action: "registration" | "revocation",
-  operation: (request: Request, noteMembership: (id: string) => void) =>
-    Promise<{ value: T; phase: "succeeded" | "review_required"; membershipId?: string }>,
+  operation: (request: Request, noteProfile: (id: string) => void) =>
+    Promise<{ value: T; phase: "succeeded" | "review_required"; profileId?: string }>,
 ): Promise<T> {
   const parsedRequest = requestSchema.parse(request);
-  const { userId, organizationId, actorId } = parsedRequest;
+  const { userId, companyId, actorId } = parsedRequest;
   const operationId = JSON.stringify([action, userId]);
-  const event = { operationId, userId, organizationId, actorId, action };
+  const event = { operationId, userId, companyId, actorId, action };
   await journal.append({
     ...event,
     id: JSON.stringify([action, userId, "attempt"]),
@@ -34,20 +34,20 @@ async function runJournaled<T>(
   });
 
   let outcome: Awaited<ReturnType<typeof operation>>;
-  let knownMembershipId: string | undefined;
+  let knownProfileId: string | undefined;
   try {
-    outcome = await operation(parsedRequest, (id) => { knownMembershipId = id; });
+    outcome = await operation(parsedRequest, (id) => { knownProfileId = id; });
   } catch (cause) {
     try {
       await journal.append({
         ...event,
         id: JSON.stringify([action, userId, "outcome"]),
         phase: "review_required",
-        ...(knownMembershipId === undefined ? {} : { membershipId: knownMembershipId }),
+        ...(knownProfileId === undefined ? {} : { profileId: knownProfileId }),
         occurredAt: new Date(),
       });
     } catch (journalError) {
-      throw new AggregateError([cause, journalError], "Membership operation and journal update failed");
+      throw new AggregateError([cause, journalError], "User profile operation and journal update failed");
     }
     throw cause;
   }
@@ -56,7 +56,7 @@ async function runJournaled<T>(
     ...event,
     id: JSON.stringify([action, userId, "outcome"]),
     phase: outcome.phase,
-    ...(outcome.membershipId === undefined ? {} : { membershipId: outcome.membershipId }),
+    ...(outcome.profileId === undefined ? {} : { profileId: outcome.profileId }),
     occurredAt: new Date(),
   });
   return outcome.value;
@@ -67,19 +67,19 @@ export async function registerWithJournal(
   journal: Journal,
   services: RegistrationServices,
 ): Promise<void> {
-  return runJournaled(request, journal, "registration", async ({ userId, organizationId }, noteMembership) => {
-    let membershipId: string | undefined;
-    await provisionRegistration(userId, organizationId, {
+  return runJournaled(request, journal, "registration", async ({ userId, companyId }, noteProfile) => {
+    let profileId: string | undefined;
+    await provisionRegistration(userId, companyId, {
       ...services,
-      async createMembership(userId, organizationId, role) {
-        const membership = await services.createMembership(userId, organizationId, role);
-        membershipId = membership?.id;
-        if (typeof membershipId === "string" && membershipId) noteMembership(membershipId);
-        return membership;
+      async createUserProfile(clerkUserId, role, companyIdParam) {
+        const profile = await services.createUserProfile(clerkUserId, role, companyIdParam);
+        profileId = profile?.id;
+        if (typeof profileId === "string" && profileId) noteProfile(profileId);
+        return profile;
       },
     });
-    if (!membershipId) throw new Error("Completed registration requires administrator review");
-    return { value: undefined, phase: "succeeded", membershipId };
+    if (!profileId) throw new Error("Completed registration requires administrator review");
+    return { value: undefined, phase: "succeeded", profileId };
   });
 }
 
@@ -88,8 +88,8 @@ export async function revokeWithJournal(
   journal: Journal,
   services: RevocationServices,
 ): Promise<"review_required"> {
-  return runJournaled(request, journal, "revocation", async ({ userId, organizationId }) => {
-    const value = await revokeRegistration(userId, organizationId, services);
+  return runJournaled(request, journal, "revocation", async ({ userId }) => {
+    const value = await revokeRegistration(userId, services);
     return { value, phase: "review_required" };
   });
 }

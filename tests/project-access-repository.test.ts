@@ -24,17 +24,17 @@ describe("MongoDB project access repository", () => {
     database.findOne.mockResolvedValue(null);
   });
 
-  it("loads the company and profile for the authenticated Clerk identity", async () => {
+  it("loads the company by its server-stored identifier", async () => {
     database.toArray
-      .mockResolvedValueOnce([{ _id: "company_1", clerkOrgId: "clerk_org" }])
+      .mockResolvedValueOnce([{ _id: "company_1" }])
       .mockResolvedValueOnce([{ _id: "profile_1", companyId: "company_1", clerkUserId: "clerk_user" }]);
-    await expect(projectAccessRepository.findCompany("clerk_org")).resolves.toEqual({
-      id: "company_1", clerkOrgId: "clerk_org",
+    await expect(projectAccessRepository.findCompany("company_1")).resolves.toEqual({
+      id: "company_1",
     });
     await expect(projectAccessRepository.findProfile("clerk_user", "company_1")).resolves.toEqual({
       id: "profile_1", companyId: "company_1", clerkUserId: "clerk_user",
     });
-    expect(database.find).toHaveBeenNthCalledWith(1, { clerkOrgId: "clerk_org" }, expect.any(Object));
+    expect(database.find).toHaveBeenNthCalledWith(1, { _id: "company_1" }, expect.any(Object));
     expect(database.find).toHaveBeenNthCalledWith(2, { clerkUserId: "clerk_user", companyId: "company_1" }, expect.any(Object));
   });
 
@@ -49,14 +49,14 @@ describe("MongoDB project access repository", () => {
   });
 
   it("returns no record without inventing access data", async () => {
-    await expect(projectAccessRepository.findCompany("clerk_org")).resolves.toBeNull();
+    await expect(projectAccessRepository.findCompany("company_1")).resolves.toBeNull();
     await expect(projectAccessRepository.findProject("project_1")).resolves.toBeNull();
     await expect(projectAccessRepository.findProfile("clerk_user", "company_1")).resolves.toBeNull();
   });
 
   it("rejects ambiguous company or profile records", async () => {
     database.toArray.mockResolvedValue([{ _id: "one" }, { _id: "two" }]);
-    await expect(projectAccessRepository.findCompany("clerk_org")).rejects.toThrow();
+    await expect(projectAccessRepository.findCompany("company_1")).rejects.toThrow();
     await expect(projectAccessRepository.findProfile("clerk_user", "company_1")).rejects.toThrow();
   });
 

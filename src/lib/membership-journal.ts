@@ -3,20 +3,20 @@ import { z } from "zod";
 const journalFields = z.object({
   operationId: z.string().min(1),
   userId: z.string().min(1),
-  organizationId: z.string().min(1).optional(),
+  companyId: z.string().min(1),
   actorId: z.string().min(1),
   action: z.enum(["registration", "revocation"]),
   phase: z.enum(["attempt", "succeeded", "review_required"]),
-  membershipId: z.string().min(1).optional(),
+  profileId: z.string().min(1).optional(),
   occurredAt: z.date(),
 }).strict();
 
-const hasMembershipForRegistration = (value: { action: string; phase: string; membershipId?: string }) =>
-  value.action !== "registration" || value.phase !== "succeeded" || Boolean(value.membershipId);
+const hasProfileForRegistration = (value: { action: string; phase: string; profileId?: string }) =>
+  value.action !== "registration" || value.phase !== "succeeded" || Boolean(value.profileId);
 const eventSchema = journalFields.extend({ id: z.string().min(1) })
-  .refine(hasMembershipForRegistration, "A successful registration requires a membership identifier");
+  .refine(hasProfileForRegistration, "A successful registration requires a profile identifier");
 const documentSchema = journalFields.extend({ _id: z.string().min(1) })
-  .refine(hasMembershipForRegistration, "A successful registration requires a membership identifier");
+  .refine(hasProfileForRegistration, "A successful registration requires a profile identifier");
 
 type MembershipJournalEvent = z.infer<typeof eventSchema>;
 export type MembershipJournalDocument = z.infer<typeof documentSchema>;

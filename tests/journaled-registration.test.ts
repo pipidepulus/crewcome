@@ -14,7 +14,7 @@ function setup() {
     }),
   };
   let state: "eligible" | "attempted" | "completed" | "revoked" = "eligible";
-  let membershipExists = false;
+  let profileExists = false;
   const services = {
     getUser: vi.fn(async () => ({
       id: "user_1", banned: false, locked: false, deprovisioned: false,
@@ -26,9 +26,9 @@ function setup() {
       state = "attempted";
       return "new" as const;
     }),
-    createMembership: vi.fn(async () => {
-      membershipExists = true;
-      return { id: "membership_1" };
+    createUserProfile: vi.fn(async () => {
+      profileExists = true;
+      return { id: "profile_1" };
     }),
     complete: vi.fn(async () => {
       if (state !== "attempted") throw new Error("Receipt cannot be completed");
@@ -37,49 +37,49 @@ function setup() {
     receiptAllows: vi.fn(async () => state === "completed"),
     getReceiptState: vi.fn(async () => state),
     revoke: vi.fn(async () => { state = "revoked"; }),
-    removeMembership: vi.fn(async () => { membershipExists = false; }),
+    removeUserProfile: vi.fn(async () => { profileExists = false; }),
   } satisfies RegistrationServices & { revoke(userId: string): Promise<void> };
-  return { journal, events, services, getState: () => state, hasMembership: () => membershipExists };
+  return { journal, events, services, getState: () => state, hasProfile: () => profileExists };
 }
 
-const request = { userId: "user_1", organizationId: "org_company", actorId: "admin_1" };
+const request = { userId: "user_1", companyId: "company_1", actorId: "admin_1" };
 
 describe("journaled registration operations", () => {
-  it("records intent before changing membership and records the result", async () => {
+  it("records intent before changing user profile and records the result", async () => {
     const { journal, services, events } = setup();
     await expect(registerWithJournal(request, journal, services)).resolves.toBeUndefined();
     expect(journal.append.mock.invocationCallOrder[0]).toBeLessThan(services.claim.mock.invocationCallOrder[0]);
-    expect(journal.append.mock.invocationCallOrder[0]).toBeLessThan(services.createMembership.mock.invocationCallOrder[0]);
+    expect(journal.append.mock.invocationCallOrder[0]).toBeLessThan(services.createUserProfile.mock.invocationCallOrder[0]);
     expect([...events.values()]).toEqual([
-      expect.objectContaining({ action: "registration", phase: "attempt", userId: "user_1", organizationId: "org_company" }),
-      expect.objectContaining({ action: "registration", phase: "succeeded", organizationId: "org_company", membershipId: "membership_1" }),
+      expect.objectContaining({ action: "registration", phase: "attempt", userId: "user_1", companyId: "company_1" }),
+      expect.objectContaining({ action: "registration", phase: "succeeded", companyId: "company_1", profileId: "profile_1" }),
     ]);
   });
 
-  it("preserves the known membership in review evidence when completion fails", async () => {
+  it("preserves the known profile in review evidence when completion fails", async () => {
     const { journal, services, events } = setup();
     services.complete.mockRejectedValueOnce(new Error("Completion failed"));
     await expect(registerWithJournal(request, journal, services)).rejects.toThrow("Completion failed");
     expect([...events.values()]).toEqual(expect.arrayContaining([
       expect.objectContaining({
         action: "registration", phase: "review_required",
-        organizationId: "org_company", membershipId: "membership_1",
+        companyId: "company_1", profileId: "profile_1",
       }),
     ]));
   });
 
-  it("does not mutate membership if the intent cannot be confirmed", async () => {
+  it("does not mutate user profile if the intent cannot be confirmed", async () => {
     const { journal, services } = setup();
     journal.append.mockRejectedValueOnce(new Error("Journal unavailable"));
     await expect(registerWithJournal(request, journal, services)).rejects.toThrow("Journal unavailable");
     expect(services.claim).not.toHaveBeenCalled();
-    expect(services.createMembership).not.toHaveBeenCalled();
+    expect(services.createUserProfile).not.toHaveBeenCalled();
     journal.append.mockRejectedValueOnce(new Error("Journal unavailable"));
     await expect(revokeWithJournal(request, journal, services)).rejects.toThrow("Journal unavailable");
     expect(services.revoke).not.toHaveBeenCalled();
     await expect(revokeWithJournal(request, journal, services)).resolves.toBe("review_required");
     expect(journal.append.mock.invocationCallOrder[2]).toBeLessThan(services.revoke.mock.invocationCallOrder[0]);
-    expect(services.revoke.mock.invocationCallOrder[0]).toBeLessThan(services.removeMembership.mock.invocationCallOrder[0]);
+    expect(services.revoke.mock.invocationCallOrder[0]).toBeLessThan(services.removeUserProfile.mock.invocationCallOrder[0]);
   });
 
   it("does not repeat an intent whose acknowledgement was lost", async () => {
@@ -92,7 +92,7 @@ describe("journaled registration operations", () => {
     });
     await expect(registerWithJournal(request, journal, services)).rejects.toThrow("Intent response lost");
     await expect(registerWithJournal(request, journal, services)).rejects.toThrow("Duplicate journal event");
-    expect(services.createMembership).not.toHaveBeenCalled();
+    expect(services.createUserProfile).not.toHaveBeenCalled();
   });
 
   it("does not return success if the outcome cannot be recorded", async () => {
@@ -102,7 +102,7 @@ describe("journaled registration operations", () => {
     journal.append.mockImplementationOnce(append).mockRejectedValueOnce(new Error("Outcome unavailable"));
     await expect(registerWithJournal(request, journal, services)).rejects.toThrow("Outcome unavailable");
     await expect(registerWithJournal(request, journal, services)).rejects.toThrow("Duplicate journal event");
-    expect(services.createMembership).toHaveBeenCalledTimes(1);
+    expect(services.createUserProfile).toHaveBeenCalledTimes(1);
   });
 
   it("does not repeat revocation when its outcome cannot be confirmed", async () => {
@@ -113,16 +113,16 @@ describe("journaled registration operations", () => {
     await expect(revokeWithJournal(request, journal, services)).rejects.toThrow("Outcome unavailable");
     await expect(revokeWithJournal(request, journal, services)).rejects.toThrow("Duplicate journal event");
     expect(services.revoke).toHaveBeenCalledTimes(1);
-    expect(services.removeMembership).toHaveBeenCalledTimes(1);
+    expect(services.removeUserProfile).toHaveBeenCalledTimes(1);
   });
 
   it("preserves both the operation error and a failure to record it", async () => {
     const { journal, services } = setup();
-    const operationError = new Error("Membership removal failed");
+    const operationError = new Error("User profile removal failed");
     const journalError = new Error("Outcome unavailable");
     const append = journal.append.getMockImplementation();
     if (!append) throw new Error("Missing journal test implementation");
-    services.removeMembership.mockRejectedValueOnce(operationError);
+    services.removeUserProfile.mockRejectedValueOnce(operationError);
     journal.append.mockImplementationOnce(append).mockRejectedValueOnce(journalError);
     const failure = await revokeWithJournal(request, journal, services).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(AggregateError);
@@ -136,11 +136,11 @@ describe("journaled registration operations", () => {
     if (!append) throw new Error("Missing journal test implementation");
     journal.append.mockImplementationOnce(async (event) => {
       mutableRequest.userId = "user_2";
-      mutableRequest.organizationId = "other_org";
+      mutableRequest.companyId = "other_company";
       await append(event);
     });
     await registerWithJournal(mutableRequest, journal, services);
-    expect(services.createMembership).toHaveBeenCalledWith("user_1", "org_company", "org:admin");
+    expect(services.createUserProfile).toHaveBeenCalledWith("user_1", "admin", "company_1");
   });
 
   it("only starts one concurrent registration for the same user", async () => {
@@ -150,25 +150,25 @@ describe("journaled registration operations", () => {
       registerWithJournal(request, journal, services),
     ]);
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
-    expect(services.createMembership).toHaveBeenCalledTimes(1);
+    expect(services.createUserProfile).toHaveBeenCalledTimes(1);
   });
 
   it("keeps a concurrent revocation for review and cleans up a late creation", async () => {
-    const { journal, services, events, getState, hasMembership } = setup();
+    const { journal, services, events, getState, hasProfile } = setup();
     let releaseCreation: () => void = () => {};
     let notifyStarted: () => void = () => {};
     const started = new Promise<void>((resolve) => { notifyStarted = resolve; });
     const released = new Promise<void>((resolve) => { releaseCreation = resolve; });
-    const createMembership = services.createMembership.getMockImplementation();
-    if (!createMembership) throw new Error("Missing membership test implementation");
-    services.createMembership.mockImplementation(async () => {
+    const createUserProfile = services.createUserProfile.getMockImplementation();
+    if (!createUserProfile) throw new Error("Missing user profile test implementation");
+    services.createUserProfile.mockImplementation(async () => {
       notifyStarted();
       await released;
-      return createMembership();
+      return createUserProfile();
     });
     const registration = registerWithJournal(request, journal, services);
     const failedBeforeStart = registration.then(() => {
-      throw new Error("Registration completed before membership creation started");
+      throw new Error("Registration completed before user profile creation started");
     }, (error: unknown) => { throw error; });
     try {
       await Promise.race([started, failedBeforeStart]);
@@ -178,7 +178,7 @@ describe("journaled registration operations", () => {
     }
     await expect(registration).rejects.toThrow("Receipt cannot be completed");
     expect(getState()).toBe("revoked");
-    expect(hasMembership()).toBe(false);
+    expect(hasProfile()).toBe(false);
     expect([...events.values()]).toEqual(expect.arrayContaining([
       expect.objectContaining({ action: "revocation", phase: "attempt" }),
       expect.objectContaining({ action: "revocation", phase: "review_required" }),

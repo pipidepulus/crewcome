@@ -30,23 +30,23 @@ describe("registration receipts", () => {
   it.each(["attempted", "completed", "revoked"] as const)("returns existing %s without creating a new claim", async (state) => {
     database.updateOne.mockResolvedValue({ matchedCount: 0 });
     database.findOne.mockResolvedValue({
-      _id: "user_1", state, ...(state === "completed" ? { membershipId: "membership_1" } : {}),
+      _id: "user_1", state, ...(state === "completed" ? { profileId: "profile_1" } : {}),
     });
     await expect(registrationRepository.claim("user_1")).resolves.toBe(state);
   });
 
   it("authorizes only the membership recorded in a completed receipt", async () => {
-    database.findOne.mockResolvedValue({ _id: "user_1", state: "completed", membershipId: "membership_1" });
-    await expect(registrationRepository.allows("user_1", "membership_1")).resolves.toBe(true);
+    database.findOne.mockResolvedValue({ _id: "user_1", state: "completed", profileId: "profile_1" });
+    await expect(registrationRepository.allows("user_1", "profile_1")).resolves.toBe(true);
     expect(database.findOne).toHaveBeenCalledWith(
       { _id: "user_1" },
       { readConcern: { level: "linearizable" }, readPreference: "primary", maxTimeMS: 5000 },
     );
-    await expect(registrationRepository.allows("user_1", "membership_2")).resolves.toBe(false);
+    await expect(registrationRepository.allows("user_1", "profile_2")).resolves.toBe(false);
     database.findOne.mockResolvedValue({ _id: "user_1", state: "attempted" });
-    await expect(registrationRepository.allows("user_1", "membership_1")).resolves.toBe(false);
+    await expect(registrationRepository.allows("user_1", "profile_1")).resolves.toBe(false);
     database.findOne.mockResolvedValue({ _id: "user_1", state: "revoked" });
-    await expect(registrationRepository.allows("user_1", "membership_1")).resolves.toBe(false);
+    await expect(registrationRepository.allows("user_1", "profile_1")).resolves.toBe(false);
     database.findOne.mockResolvedValue(null);
     await expect(registrationRepository.allows("user_1", "membership_1")).resolves.toBe(false);
   });
@@ -68,13 +68,13 @@ describe("registration receipts", () => {
   });
 
   it("records completion only for a previously attempted claim", async () => {
-    await expect(registrationRepository.complete("user_1", "membership_1")).resolves.toBeUndefined();
+    await expect(registrationRepository.complete("user_1", "profile_1")).resolves.toBeUndefined();
     expect(database.updateOne).toHaveBeenCalledWith(
       { _id: "user_1", state: "attempted" },
-      expect.objectContaining({ $set: expect.objectContaining({ state: "completed", membershipId: "membership_1" }) }),
+      expect.objectContaining({ $set: expect.objectContaining({ state: "completed", profileId: "profile_1" }) }),
       { writeConcern: { w: "majority" } },
     );
     database.updateOne.mockResolvedValue({ matchedCount: 0 });
-    await expect(registrationRepository.complete("user_1", "membership_1")).rejects.toThrow();
+    await expect(registrationRepository.complete("user_1", "profile_1")).rejects.toThrow();
   });
 });

@@ -7,7 +7,6 @@ import { Input } from "@/components/ui/input";
 
 export default function SignUpPage() {
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<"admin" | "supervisor" | "worker">("admin");
   const [status, setStatus] = useState<"idle" | "submitting" | "done" | "error">("idle");
   const [message, setMessage] = useState("");
 
@@ -17,10 +16,9 @@ export default function SignUpPage() {
     setMessage("");
 
     // Registration requires live Clerk + MongoDB credentials.
-    // Until MONGODB_URI, CLERK_SECRET_KEY, and CLERK_ORGANIZATION_ID are
-    // configured, registration remains unavailable.
+    // Until MONGODB_URI, CLERK_SECRET_KEY are configured, registration remains unavailable.
     setMessage(
-      "Registration is not available yet. Company membership provisioning " +
+      "Registration is not available yet. User profile provisioning " +
         "requires live Clerk and MongoDB credentials to be configured first."
     );
     setStatus("error");
@@ -33,8 +31,7 @@ export default function SignUpPage() {
           <CardTitle>Create your account</CardTitle>
           <CardDescription>
             Self-registration for the existing company. You will receive an
-            admin role in the single organization after your primary email is
-            verified.
+            admin role after your primary email is verified.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -54,25 +51,9 @@ export default function SignUpPage() {
               />
             </div>
 
-            <div className="space-y-2">
-              <label htmlFor="role" className="text-sm font-medium text-slate-700">
-                Role
-              </label>
-              <Input
-                id="role"
-                type="text"
-                value={role}
-                onChange={(e) => {
-                  setRole((e.target.value as "admin" | "supervisor" | "worker") ?? "admin");
-                }}
-                disabled
-                readOnly
-              />
-              <p className="text-xs text-slate-500">
-                Self-registration grants the admin role in the single company
-                organization.
-              </p>
-            </div>
+            <p className="text-xs text-slate-500">
+              Self-registration grants the admin role in the single company.
+            </p>
 
             {status === "error" && (
               <p className="text-sm text-destructive">{message}</p>

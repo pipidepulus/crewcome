@@ -13,7 +13,7 @@ const generation = { id: "generation_1", actorId: "operator_1", reservedAt: now 
 const pending = {
   id: "operation_1",
   userId: "user_1",
-  organizationId: "org_1",
+  companyId: "company_1",
   actorId: "actor_1",
   action: "registration" as const,
   recordedAt: now,

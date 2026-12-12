@@ -5,6 +5,7 @@ const event = {
   id: "event_1",
   operationId: "operation_1",
   userId: "user_1",
+  companyId: "company_1",
   actorId: "user_1",
   action: "registration" as const,
   phase: "attempt" as const,
@@ -36,6 +37,7 @@ describe("membership journal", () => {
       _id: event.id,
       operationId: event.operationId,
       userId: event.userId,
+      companyId: event.companyId,
       actorId: event.actorId,
       action: event.action,
       phase: event.phase,
@@ -65,6 +67,7 @@ describe("membership journal", () => {
       _id: event.id,
       operationId: event.operationId,
       userId: event.userId,
+      companyId: event.companyId,
       actorId: event.actorId,
       action: event.action,
       phase: event.phase,
@@ -81,12 +84,12 @@ describe("membership journal", () => {
     await expect(journal.get(event.id)).resolves.toBeNull();
   });
 
-  it("persists and reads organization and known membership for review", async () => {
+  it("persists and reads company and known profile for review", async () => {
     const { collection, journal } = setup();
-    const review = { ...event, organizationId: "org_company", membershipId: "membership_1", phase: "review_required" as const };
+    const review = { ...event, companyId: "company_1", profileId: "profile_1", phase: "review_required" as const };
     await journal.append(review);
     const document = collection.insertOne.mock.calls[0][0];
-    expect(document).toMatchObject({ organizationId: "org_company", membershipId: "membership_1" });
+    expect(document).toMatchObject({ companyId: "company_1", profileId: "profile_1" });
     collection.findOne.mockResolvedValue(document);
     await expect(journal.get(event.id)).resolves.toEqual(review);
   });
@@ -97,6 +100,7 @@ describe("membership journal", () => {
       _id: event.id,
       operationId: event.operationId,
       userId: event.userId,
+      companyId: event.companyId,
       actorId: event.actorId,
       action: event.action,
       phase: event.phase,
@@ -111,10 +115,10 @@ describe("membership journal", () => {
     expect(collection.limit).toHaveBeenCalledWith(100);
   });
 
-  it("requires the membership identifier for a successful registration", async () => {
+  it("requires the profile identifier for a successful registration", async () => {
     const { journal } = setup();
     await expect(journal.append({ ...event, phase: "succeeded" })).rejects.toThrow();
-    await expect(journal.append({ ...event, phase: "succeeded", membershipId: "membership_1" })).resolves.toBeUndefined();
+    await expect(journal.append({ ...event, phase: "succeeded", profileId: "profile_1" })).resolves.toBeUndefined();
   });
 
   it("can page through the full journal to discover users during recovery", async () => {
@@ -123,6 +127,7 @@ describe("membership journal", () => {
       _id: `event_${String(index).padStart(3, "0")}`,
       operationId: event.operationId,
       userId: event.userId,
+      companyId: event.companyId,
       actorId: event.actorId,
       action: event.action,
       phase: event.phase,

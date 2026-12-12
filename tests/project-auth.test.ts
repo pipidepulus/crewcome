@@ -19,10 +19,10 @@ describe("project authorization", () => {
     vi.clearAllMocks();
     authorization.requireCompanyRole.mockResolvedValue({
       userId: "clerk_user",
-      organizationId: "clerk_org",
+      companyId: "company_1",
       role: "supervisor",
     });
-    repository.findCompany.mockResolvedValue({ id: "company_1", clerkOrgId: "clerk_org" });
+    repository.findCompany.mockResolvedValue({ id: "company_1" });
     repository.findProject.mockResolvedValue({
       id: "project_1",
       companyId: "company_1",
@@ -53,7 +53,7 @@ describe("project authorization", () => {
 
   it("requires a worker assignment", async () => {
     authorization.requireCompanyRole.mockResolvedValue({
-      userId: "clerk_user", organizationId: "clerk_org", role: "worker",
+      userId: "clerk_user", companyId: "company_1", role: "worker",
     });
     repository.findProfile.mockResolvedValue({
       id: "profile_2", companyId: "company_1", clerkUserId: "clerk_user",
@@ -67,14 +67,14 @@ describe("project authorization", () => {
 
   it("allows an admin to access a company project without a profile assignment", async () => {
     authorization.requireCompanyRole.mockResolvedValue({
-      userId: "clerk_user", organizationId: "clerk_org", role: "admin",
+      userId: "clerk_user", companyId: "company_1", role: "admin",
     });
     await expect(requireProjectAccess("project_1", ["admin"], repository)).resolves.toMatchObject({ role: "admin" });
     expect(repository.findProfile).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["company", "findCompany", { id: "company_1", clerkOrgId: "other_org" }],
+    ["company", "findCompany", { id: "other_company" }],
     ["project", "findProject", { id: "other_project", companyId: "company_1", supervisorId: "profile_1", assignedWorkerIds: [] }],
     ["project company", "findProject", { id: "project_1", companyId: "other_company", supervisorId: "profile_1", assignedWorkerIds: [] }],
     ["profile user", "findProfile", { id: "profile_1", companyId: "company_1", clerkUserId: "other_user" }],
@@ -96,7 +96,7 @@ describe("project authorization", () => {
 
   it("denies an admin access to a project in another company", async () => {
     authorization.requireCompanyRole.mockResolvedValue({
-      userId: "clerk_user", organizationId: "clerk_org", role: "admin",
+      userId: "clerk_user", companyId: "company_1", role: "admin",
     });
     repository.findProject.mockResolvedValue({
       id: "project_1", companyId: "other_company", supervisorId: "profile_1", assignedWorkerIds: [],
