@@ -10,30 +10,19 @@ const ESTIMATIONPRO_BASE = "https://estimationpro.ai/api/v1";
  * places orders or manages inventory. Does not store a supplier price catalog
  * in MongoDB; prices persist only inside confirmed `MaterialQuote` snapshots.
  *
- * Requires no API key per provider documentation, but is limited to
+ * The public API is keyless per provider documentation, but is limited to
  * non-commercial use with attribution and 100 requests/day per IP shared
- * across these endpoints. When the key is not configured or the request
- * cannot be made, reports unavailable rather than inventing prices.
+ * across these endpoints. When the request cannot be made, reports unavailable
+ * rather than inventing prices.
  */
 export async function estimateProCosts(input: {
   zipCode: string;
 }): Promise<SupplierPriceResult> {
-  const apiKey = process.env.ESTIMATIONPRO_API_KEY;
-  if (!apiKey) {
-    return {
-      source: "estimationpro",
-      available: false,
-      items: [],
-      error: "ESTIMATIONPRO_API_KEY is not configured",
-    };
-  }
-
   try {
     const response = await fetch(
       `${ESTIMATIONPRO_BASE}/costs?zip=${encodeURIComponent(input.zipCode)}`,
       {
         headers: {
-          Authorization: `Bearer ${apiKey}`,
           Accept: "application/json",
         },
       },

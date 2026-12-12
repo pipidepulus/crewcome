@@ -11,31 +11,32 @@ const ZINC_MCP_BASE = "https://mcp.zinc.com/mcp";
  * price catalog in MongoDB; prices persist only inside confirmed `MaterialQuote`
  * snapshots.
  *
- * Requires a Zinc API key. When the key is not configured or the request
- * cannot be made, reports unavailable rather than inventing prices.
+ * The MCP Streamable HTTP endpoint is keyless for read-only search per provider
+ * documentation. Uses JSON-RPC 2.0 `tools/call` against the `search-products`
+ * tool. When the request cannot be made, reports unavailable rather than
+ * inventing prices.
  */
 export async function zincMcpSearch(input: {
   query: string;
 }): Promise<SupplierPriceResult> {
-  const apiKey = process.env.ZINC_API_KEY;
-  if (!apiKey) {
-    return {
-      source: "zinc_mcp",
-      available: false,
-      items: [],
-      error: "ZINC_API_KEY is not configured",
-    };
-  }
+  const rpcId = Math.floor(Math.random() * 1000000);
 
   try {
-    const response = await fetch(`${ZINC_MCP_BASE}/search`, {
+    const response = await fetch(ZINC_MCP_BASE, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-        Accept: "application/json",
+        "content-type": "application/json",
+        accept: "application/json",
       },
-      body: JSON.stringify({ query: input.query }),
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: rpcId,
+        method: "tools/call",
+        params: {
+          name: "search-products",
+          arguments: { query: input.query },
+        },
+      }),
     });
 
     if (!response.ok) {
@@ -48,7 +49,7 @@ export async function zincMcpSearch(input: {
     }
 
     const data = await response.json();
-    const items = (data.results ?? []).map((item: unknown) => {
+    const items = (data.result?.items ?? []).map((item: unknown) => {
       const typed = item as {
         title?: string;
         price?: number;
