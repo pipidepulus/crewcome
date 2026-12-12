@@ -53,7 +53,7 @@ export interface AgentConfig {
 
 export interface AgentResult<T> {
   draft: T;
-  model: "openai/gpt-6-luna";
+  model: string;
   validated: boolean;
   retries: number;
   advisoryOnly: boolean;

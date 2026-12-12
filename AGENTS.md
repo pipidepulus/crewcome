@@ -17,11 +17,11 @@
 | Layer | Technology |
 |---|---|
 | Web & PWA | Next.js 16 (App Router, `proxy.ts`), React 19, TypeScript (strict) |
-| Hosting | Vercel (`@vercel/functions` `attachDatabasePool`) |
+| Hosting | Render (standard Node.js, Mongoose singleton pooling) |
 | Auth & RBAC | Clerk (`@clerk/nextjs` via Vercel Marketplace; identity only, roles stored in MongoDB `UserProfile`: `admin`, `supervisor`, `worker`) |
 | Database & Spatial | MongoDB Atlas (Mongoose, GeoJSON + `2dsphere` indexes, ACID transactions) |
 | Maps & Geofencing | MapLibre GL JS + OpenFreeMap + GeoJSON + Turf.js |
-| AI Gateway & Models | Vercel AI Gateway (BYOK + OIDC) + OpenAI Responses API (`openai/gpt-6-luna` only) |
+| AI Gateway & Models | OpenAI Responses API directly (`OPENAI_API_KEY`, model via `AI_MODEL` env var) |
 | US Material Pricing (Admin only) | EstimationPro Free API, SerpApi Home Depot US, Zinc Hosted MCP (Home Depot/Lowe's) |
 | UI & Charts | Tailwind CSS, shadcn/ui, TanStack Table, Recharts |
 | Testing & Evals | Vitest, Playwright, Promptfoo |

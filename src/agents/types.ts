@@ -1,4 +1,4 @@
-export type ModelName = "openai/gpt-6-luna";
+export type ModelName = string;
 
 export type ReasoningEffort = "none" | "low" | "medium";
 

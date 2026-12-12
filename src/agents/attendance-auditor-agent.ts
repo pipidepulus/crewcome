@@ -36,7 +36,7 @@ export function attendanceAuditorAgent(config: AgentConfig, client?: GatewayClie
   }): Promise<AgentResult<AttendanceAuditResult>> {
     const prompt = `You are an attendance audit assistant for crewcome (construction operations).\nAudit labor reconciliation for the following project and date.\n\nProject: ${request.projectId}\nDate: ${request.workDate}\nTotal approved hours: ${request.totalApprovedHours}\nTotal allocated hours: ${request.totalAllocatedHours}\nUnallocated hours: ${request.unallocatedHours}\n\nReconciliation rule: sum(approvedHours) must equal sum(allocatedPackageHours) + unallocatedHours.\nReturn ONLY a JSON object matching this schema exactly. You propose advisory flags only; you never auto-approve attendance, alter raw telemetry, or mutate allocations. If the records do not reconcile, set reconciled false and requiresHumanReview true.`;
     const aiRequest: AiGatewayRequest = {
-      model: "openai/gpt-6-luna",
+      model: process.env.AI_MODEL ?? "openai/gpt-6-luna",
       input: [{ role: "user", content: [{ type: "input_text", text: prompt }] }],
       reasoningEffort: "low",
       text: {

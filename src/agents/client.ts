@@ -15,6 +15,8 @@ export type {
   ReasoningEffort,
 };
 
+const DEFAULT_MODEL = "openai/gpt-6-luna";
+
 /**
  * Vercel AI Gateway BYOK client for the OpenAI Responses API.
  *
@@ -40,11 +42,7 @@ export function aiGatewayClient(config: AiGatewayConfig) {
       );
     }
 
-    if (request.model !== "openai/gpt-6-luna") {
-      throw new Error(
-        `Model "${request.model}" is not supported. Only "openai/gpt-6-luna" is permitted.`,
-      );
-    }
+    const model = request.model || process.env.AI_MODEL || DEFAULT_MODEL;
 
     try {
       const response = await fetch(`${config.baseUrl}`, {
@@ -54,7 +52,7 @@ export function aiGatewayClient(config: AiGatewayConfig) {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: request.model,
+          model,
           input: request.input,
           ...(request.reasoningEffort && {
             reasoning: { effort: request.reasoningEffort },

@@ -36,7 +36,7 @@ export function materialQuoteAgent(config: AgentConfig, client?: GatewayClient) 
   }): Promise<AgentResult<MaterialQuoteDraft>> {
     const prompt = `You are a material quoting assistant for crewcome (construction operations).\nPropose a NON-BINDING material price draft for the following work package.\n\nWork package: ${request.workPackageId}\nCompleted quantity: ${request.completedQuantity}\nUnit: ${request.unit}\nSupplier source: ${request.supplierSource}\n${request.notes ? `Notes: ${request.notes}` : ""}\n\nReturn ONLY a JSON object matching this schema exactly. Do not place orders, do not manage inventory, do not invent prices from unavailable sources. If a price source is unavailable, report it in advisoryFlags with priceUsd 0 and isNonBinding true.`;
     const aiRequest: AiGatewayRequest = {
-      model: "openai/gpt-6-luna",
+      model: process.env.AI_MODEL ?? "openai/gpt-6-luna",
       input: [{ role: "user", content: [{ type: "input_text", text: prompt }] }],
       reasoningEffort: "low",
       text: {

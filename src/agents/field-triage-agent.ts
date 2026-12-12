@@ -34,7 +34,7 @@ export function fieldTriageAgent(config: AgentConfig, client?: GatewayClient) {
   }): Promise<AgentResult<FieldTriageResult>> {
     const prompt = `You are a field report triage assistant for crewcome (construction operations).\nTriage the following field worker report.\n\nReport ID: ${request.reportId}\nProject: ${request.projectId}\nRaw report: ${request.rawReport}\n\nReturn ONLY a JSON object matching this schema exactly. Assign severity and category based on the report content. Provide a concise summary and recommended action. Flag for supervisor review when severity is high or critical, or when safety is involved. You propose advisory flags only; you never auto-approve attendance, alter raw telemetry, mutate allocations, or place supplier orders.`;
     const aiRequest: AiGatewayRequest = {
-      model: "openai/gpt-6-luna",
+      model: process.env.AI_MODEL ?? "openai/gpt-6-luna",
       input: [{ role: "user", content: [{ type: "input_text", text: prompt }] }],
       reasoningEffort: "low",
       text: {
