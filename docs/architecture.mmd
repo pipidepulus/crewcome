@@ -6,7 +6,7 @@ flowchart TB
     end
 
     subgraph Render["Render Standard Node (Next.js 16)"]
-        PX["proxy.ts (Clerk Auth & Role Routing)"]
+        PX["proxy.ts (Clerk middleware; not a role guard)"]
         API["/api/v1/* Route Handlers"]
         GEO["Geo Service (Turf.js)"]
         AGT["AI Orchestrator (Responses API)"]

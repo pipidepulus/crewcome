@@ -78,7 +78,7 @@ one supervisor and 242 workers. The admin is a separate user and does not
 contribute hours. These display names and rates are demo placeholders, not
 claims about actual people or compensation.
 
-| Individual IDs | Display names | Clerk role | Worker type | Count |
+| Individual IDs | Display names | Application role | Worker type | Count |
 |---|---|---|---|---:|
 | `SUP01` | Demo Supervisor 01 | supervisor | General laborer | 1 |
 | `GL01`–`GL18` | Demo General Laborer 01–18 | worker | General laborer | 18 |
@@ -94,9 +94,10 @@ claims about actual people or compensation.
 
 Each numbered ID and matching display name denotes a different individual; for
 example, `GL03` is `Demo General Laborer 03`. `SUP01` is the project's single
-assigned supervisor, and the 242 `worker` users are assigned workers. Create
-or link actual Clerk test users and organization memberships before seeding
-their profiles; these fixture IDs are not Clerk IDs or credentials.
+assigned supervisor, and the 242 `worker` users are assigned workers. Create or link actual Clerk test users and matching MongoDB `UserProfile`
+records before seeding project assignments. Store each application role in
+`UserProfile.role`; Clerk organization roles are not used for app authorization.
+These fixture IDs are not Clerk IDs or credentials.
 
 ### Reproducible shifts and allocations
 

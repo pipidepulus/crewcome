@@ -24,9 +24,10 @@ IDs. The two relationships to `UserProfile` labeled `supervises` and `creates`
 use `supervisorId` and `createdByAdminId`, respectively. Worker assignments use
 `assignedWorkerIds`; they are not a separate collection in the current model.
 Roles and assignment scope require application-level validation.
-`UserProfile` stores application-specific fields linked by `clerkUserId`;
-identity and organization roles come directly from Clerk, not a local
-webhook-synchronized copy.
+`UserProfile` stores application-specific fields, including the application
+role, linked by `clerkUserId`. Clerk verifies identity; MongoDB
+`UserProfile.role` is the source of truth for application authorization.
+No Clerk role-synchronization webhook is used.
 
 ## Field records, quotes, and exports
 

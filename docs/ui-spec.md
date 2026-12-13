@@ -2,7 +2,8 @@
 
 Images in `assets/` are examples only and are not the visual specification for these interfaces.
 
-All UI surfaces use **Tailwind CSS + shadcn/ui** with English-only labels and Clerk role guards.
+All UI surfaces use **Tailwind CSS + shadcn/ui** with English-only labels.
+Clerk authenticates identity; role guards use MongoDB `UserProfile.role`.
 
 ## Public Landing Page
 

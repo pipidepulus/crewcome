@@ -72,6 +72,7 @@ export interface UserProfile {
   _id: string;
   companyId: string;
   clerkUserId: string;
+  role: "admin" | "supervisor" | "worker";
   workerType?: WorkerType; // Required for workers and supervisors recording hours
   createdAt: Date;
 }
@@ -456,8 +457,9 @@ attendance review. A supervisor recording hours has a `workerType` and uses the
 same rate history, immutable punches, GPS, reconciliation, and audit rules as
 other personnel. `workerId` may therefore identify the assigned supervisor,
 without granting them the `worker` role or adding them to `assignedWorkerIds`.
-Authorize these operations against current Clerk membership and role and the
-project's assignments.
+Authorize these operations using the authenticated Clerk user ID, the
+current MongoDB `UserProfile.role`, and the project's company and assignment
+checks.
 
 The authorized reviewer approves hours before allocating them to work packages.
 Unassigned approved hours automatically remain unallocated. Allocations must

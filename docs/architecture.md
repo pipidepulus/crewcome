@@ -11,7 +11,7 @@ flowchart TB
     end
 
     subgraph Render["Render Standard Node (Next.js 16)"]
-        PX["proxy.ts (Clerk Auth & Role Routing)"]
+        PX["proxy.ts (Clerk middleware; not a role guard)"]
         API["/api/v1/* Route Handlers"]
         GEO["Geo Service (Turf.js)"]
         AGT["AI Orchestrator (Responses API)"]
@@ -80,28 +80,28 @@ For GPS submissions, preserve both `LOW_GPS_ACCURACY` and `OUTSIDE_PERIMETER`
 flags when both apply. The primary display status prioritizes low accuracy, then
 outside perimeter, then verified; the supervisor can review all flags.
 
-Clerk is the source of truth for identity, organization membership, and roles.
-User-facing Route Handlers and Server Actions authenticate with Clerk `auth()`,
-query Clerk directly for current organization membership and role, and enforce
-the applicable project assignment internally; do not rely solely on `proxy.ts`
-or a stale local role copy. Map Clerk organization roles explicitly to the
-three application roles. If current membership or role cannot be verified,
-deny access and report the error rather than falling back to cached permissions.
-The server-side role guard uses `CLERK_ORGANIZATION_ID` to identify the single
-company organization, reads its current membership directly from Clerk, and
-accepts only the mapped `org:admin`, `org:supervisor`, and `org:worker` roles.
-Missing configuration or a failed Clerk lookup denies access. This guard
-does not replace checking a user's assignment to a project.
-The current guard admits existing members using their verified Clerk role; it
-does not check provisioning receipts. Registration and the receipt-based
-membership services are disconnected. Before connecting them, the guard must
-require a completed receipt matching the Clerk membership, and existing members
-must be bootstrapped safely. Without that gate, an incomplete provisioning
-attempt could leave a Clerk membership with access.
+Clerk is the source of truth for user identity. MongoDB `UserProfile` is the
+source of truth for the application's `role` and `companyId`. Every user-facing
+Route Handler and Server Action must authenticate with Clerk `auth()`, load the
+current user's profile from MongoDB, enforce the allowed profile role, and
+check the applicable project assignment internally; do not rely solely on
+`proxy.ts`. Do not use Clerk organization roles as application roles.
 
-All membership creation, removal, and role changes must be managed through
-the app rather than directly in Clerk. The proposed flow records revocation
-before Clerk removal. Revocation and cleanup require review because an
+`requireCompanyRole` obtains the Clerk user ID, then reads the matching
+`UserProfile` from MongoDB. A missing profile, disallowed role, or failed lookup
+denies access. `requireProjectAccess` additionally verifies that the project
+belongs to the profile's company and, for supervisors and workers, that the
+profile is assigned to that project. Admin collection operations are company-
+scoped; admin project operations must still verify project ownership.
+Registration receipts are used by the registration flow but are not consulted
+by the role guard.
+
+The membership journal and recovery flow described below are isolated
+prototypes, disconnected from `requireCompanyRole`; they do not grant
+application roles or authorize access. If Clerk organization membership is
+used by a separate identity workflow, it must not replace MongoDB
+`UserProfile.role` as the application role source. The proposed flow records
+revocation before Clerk removal. Revocation and cleanup require review because an
 in-flight creation may finish after removal; an ambiguous attempt must not
 adopt an unrelated membership. If a completion response is lost, the service
 checks the matching receipt; if that check is unavailable, the result remains
@@ -226,43 +226,36 @@ the public landing page and Next.js assets; it does not authorize requests.
 Every protected handler and action must still enforce membership, role, and
 project scope.
 
-The project authorization guard verifies the Clerk membership first, then
-checks the company, project, and applicable profile and assignment using a
-server-owned repository. The MongoDB repository reads string IDs from the
-`companies`, `projects`, and `userprofiles` collections, validates the fields
-it uses, and rejects duplicate company or profile identities. Integration
-into the admin project and supervisor jobsite placeholder pages is in place;
-future project handlers and actions must call it independently. Never construct
-repository results from request payloads.
+The project authorization guard first verifies Clerk identity and the
+MongoDB `UserProfile` role, then checks the company, project, and applicable
+profile assignment using a server-owned repository. The MongoDB repository
+reads string IDs from the `companies`, `projects`, and `userprofiles`
+collections, validates the fields it uses, and rejects duplicate company or
+profile identities. Existing project-scoped admin handlers and the supervisor
+jobsite page use this guard; future project handlers and actions must call it
+independently. Never construct repository results from request payloads.
 
 The public landing page supports self-registration for the existing company.
-Successful registration grants the new account `admin` membership in the
-single Clerk organization automatically, after its primary email is verified.
-This is not an isolated customer
-workspace: any registrant receives access to company-wide administrative
-data. If membership provisioning or verification fails, deny access and
-surface the error. Continue to verify the current membership and role in every
-user-facing handler and action; no Clerk synchronization webhook is required.
+After Clerk verifies the user's primary email, `/api/register` creates an
+application `UserProfile` with the `admin` role in the single company. It does
+not grant an application role through Clerk organization membership. This is
+not an isolated customer workspace: a registered profile receives access to
+company-wide administrative data. If identity verification or profile
+provisioning fails, deny access and surface the error.
 
-The local authentication skeleton exposes Clerk sign-in at `/sign-in`.
-Registration at `/sign-up` is explicitly unavailable until safe initial
-company membership provisioning is implemented. A signup must establish a
-trusted server-owned eligibility receipt before it can be claimed; that
-eligibility flow is not yet implemented. Sign-in does not transfer
-unknown OAuth users to sign-up. Clerk instance registration settings must
-also be reviewed before deployment. After sign-in, `/access` verifies the
-current company role and routes to its role-specific workspace. Those
-workspaces are placeholders and verify the role again; they do not display
-project data. Project assignment enforcement is still pending. Sign-in and
-membership verification require a configured Clerk development instance and
-have not yet been verified against one.
+The authentication flow exposes Clerk sign-in at `/sign-in` and registration
+at `/sign-up`. After sign-in, `/access` checks the MongoDB profile role and
+routes the user to the corresponding workspace. The admin, supervisor, and
+field root pages remain placeholders; project-scoped admin pages and the
+supervisor jobsite page also verify project ownership or assignment. Local
+tests cover these guards, but live Clerk and MongoDB flows have not been
+verified in this development environment.
 
-MongoDB `UserProfile` records hold application-specific data and a Clerk user
-ID, not synchronized Clerk names, emails, roles, or account status. Retrieve
-those identity details from Clerk when needed. Create the application profile
-when needed for onboarding or assignment, keyed by its Clerk ID, and retain
-historical references if a Clerk user is unavailable. No Clerk synchronization
-webhook is required.
+MongoDB `UserProfile` records hold the application role, company assignment,
+and Clerk user ID. Retrieve identity details such as names and email addresses
+from Clerk when needed. Create the application profile for onboarding or
+assignment, keyed by its Clerk ID, and retain historical references if a
+Clerk user is unavailable. No Clerk role-synchronization webhook is required.
 
 ## Folder Structure
 
