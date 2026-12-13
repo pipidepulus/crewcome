@@ -1,0 +1,457 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { ProjectGeofenceEditor } from "@/components/admin/project-geofence-editor";
+import type { ProjectPolygon } from "@/lib/models/project";
+import { WORKER_TYPES, type WorkerType } from "@/lib/worker-types";
+
+export interface ProjectSetupProfile {
+  id: string;
+  clerkUserId: string;
+  role: "supervisor" | "worker";
+  workerType?: WorkerType;
+}
+
+export interface ProjectSetupProject {
+  id: string;
+  name: string;
+  code: string;
+  usZipCode: string;
+  usStateCode: string;
+  timeZone: string;
+  supervisorId: string;
+  assignedWorkerIds: string[];
+  geofence: ProjectPolygon;
+  gpsAccuracyThresholdMeters: number;
+  subZones: Array<{
+    zoneId: string;
+    name: string;
+    geometry: ProjectPolygon;
+  }>;
+  laborRatesUsd: Partial<Record<WorkerType, number>>;
+  updatedAt: string;
+}
+
+function workerTypeLabel(workerType: WorkerType): string {
+  return workerType
+    .split("_")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+function readApiError(payload: unknown): string | null {
+  if (
+    typeof payload === "object" &&
+    payload !== null &&
+    "error" in payload &&
+    typeof payload.error === "string"
+  ) {
+    return payload.error;
+  }
+  return null;
+}
+
+function readUpdatedAt(payload: unknown): string | null {
+  if (
+    typeof payload === "object" &&
+    payload !== null &&
+    "updatedAt" in payload &&
+    typeof payload.updatedAt === "string"
+  ) {
+    return payload.updatedAt;
+  }
+  return null;
+}
+
+export function ProjectSetupForm({
+  teamProfiles,
+  initialProject,
+}: {
+  teamProfiles: ProjectSetupProfile[];
+  initialProject?: ProjectSetupProject;
+}) {
+  const router = useRouter();
+  const [supervisorId, setSupervisorId] = useState(
+    initialProject?.supervisorId ?? "",
+  );
+  const [assignedWorkerIds, setAssignedWorkerIds] = useState<string[]>(
+    initialProject?.assignedWorkerIds ?? [],
+  );
+  const [laborRates, setLaborRates] = useState<
+    Partial<Record<WorkerType, string>>
+  >(() => {
+    const rates: Partial<Record<WorkerType, string>> = {};
+    for (const workerType of WORKER_TYPES) {
+      const rate = initialProject?.laborRatesUsd[workerType];
+      if (rate !== undefined) rates[workerType] = String(rate);
+    }
+    return rates;
+  });
+  const [geofence, setGeofence] = useState<ProjectPolygon | null>(
+    initialProject?.geofence ?? null,
+  );
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [expectedUpdatedAt, setExpectedUpdatedAt] = useState(
+    initialProject?.updatedAt ?? "",
+  );
+  const isEditing = initialProject !== undefined;
+  const supervisors = teamProfiles.filter(({ role }) => role === "supervisor");
+  const workers = teamProfiles.filter(({ role }) => role === "worker");
+
+  function toggleWorker(workerId: string): void {
+    setAssignedWorkerIds((current) =>
+      current.includes(workerId)
+        ? current.filter((id) => id !== workerId)
+        : [...current, workerId],
+    );
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setErrorMessage(null);
+    setSuccessMessage(null);
+
+    if (!supervisorId) {
+      setErrorMessage(
+        `Select one supervisor before ${isEditing ? "saving" : "creating"} the project.`,
+      );
+      return;
+    }
+    if (!geofence) {
+      setErrorMessage(
+        `Draw a perimeter with at least three distinct points before ${isEditing ? "saving" : "creating"} the project.`,
+      );
+      return;
+    }
+
+    const formData = new FormData(event.currentTarget);
+    const laborRatesUsd: Partial<Record<WorkerType, number>> = {};
+    for (const workerType of WORKER_TYPES) {
+      const value = laborRates[workerType]?.trim();
+      if (!value) continue;
+      const rate = Number(value);
+      if (!Number.isFinite(rate) || rate <= 0) {
+        setErrorMessage(`${workerTypeLabel(workerType)} rate must be positive.`);
+        return;
+      }
+      laborRatesUsd[workerType] = rate;
+    }
+    if (initialProject) {
+      for (const workerType of WORKER_TYPES) {
+        if (
+          initialProject.laborRatesUsd[workerType] !== undefined &&
+          laborRatesUsd[workerType] === undefined
+        ) {
+          setErrorMessage(
+            `${workerTypeLabel(workerType)} has an existing rate that cannot be removed. Enter a replacement rate instead.`,
+          );
+          return;
+        }
+      }
+    }
+
+    setSubmitting(true);
+    try {
+      const projectInput = {
+        name: formData.get("name"),
+        code: formData.get("code"),
+        usZipCode: formData.get("usZipCode"),
+        usStateCode: String(formData.get("usStateCode")).toUpperCase(),
+        timeZone: formData.get("timeZone"),
+        supervisorId,
+        assignedWorkerIds,
+        geofence,
+        gpsAccuracyThresholdMeters:
+          initialProject?.gpsAccuracyThresholdMeters ?? 50,
+        subZones: initialProject?.subZones ?? [],
+        laborRatesUsd,
+      };
+      const response = await fetch(
+        initialProject
+          ? `/api/admin/projects/${encodeURIComponent(initialProject.id)}`
+          : "/api/admin/projects",
+        {
+          method: isEditing ? "PATCH" : "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(
+            initialProject
+              ? { ...projectInput, expectedUpdatedAt }
+              : projectInput,
+          ),
+        },
+      );
+      const payload: unknown = await response.json();
+      if (!response.ok) {
+        throw new Error(
+          readApiError(payload) ??
+            `Unable to ${isEditing ? "save project settings" : "create the project"}.`,
+        );
+      }
+
+      if (initialProject) {
+        const updatedAt = readUpdatedAt(payload);
+        if (!updatedAt) {
+          throw new Error(
+            "Project settings were saved but the updated revision was not returned.",
+          );
+        }
+        setExpectedUpdatedAt(updatedAt);
+        setSuccessMessage("Project settings saved.");
+        router.refresh();
+        return;
+      }
+
+      const projectId =
+        typeof payload === "object" && payload !== null && "_id" in payload
+          ? payload._id
+          : null;
+      if (typeof projectId !== "string" || projectId.length === 0) {
+        throw new Error("The project was created but its ID was not returned.");
+      }
+      router.push(`/admin/projects/${encodeURIComponent(projectId)}`);
+    } catch (cause) {
+      setErrorMessage(
+        cause instanceof Error
+          ? cause.message
+          : "Unable to create the project. Please try again.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <form className="space-y-6" onSubmit={handleSubmit}>
+      <header className="space-y-2">
+        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+          {isEditing ? "Project settings" : "Project builder"}
+        </p>
+        <h2 className="text-3xl font-semibold tracking-tight">
+          {isEditing ? "Project settings" : "New project"}
+        </h2>
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          Set the jobsite boundary, crew, time zone, and current hourly rates.
+          Rates are snapshots for future shifts; they do not reprice history.
+        </p>
+      </header>
+
+      {errorMessage ? (
+        <p
+          role="alert"
+          className="rounded-md border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+        >
+          {errorMessage}
+        </p>
+      ) : null}
+      {successMessage ? (
+        <p
+          role="status"
+          className="rounded-md border border-primary/30 bg-primary/5 px-4 py-3 text-sm text-foreground"
+        >
+          {successMessage}
+        </p>
+      ) : null}
+
+      <section className="grid gap-5 rounded-lg border border-border bg-card p-5 shadow-sm md:grid-cols-2">
+        <label className="space-y-2 text-sm font-medium">
+          Project name
+          <input
+            name="name"
+            required
+            maxLength={120}
+            defaultValue={initialProject?.name}
+            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </label>
+        <label className="space-y-2 text-sm font-medium">
+          Project code
+          <input
+            name="code"
+            required
+            maxLength={32}
+            defaultValue={initialProject?.code}
+            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm uppercase outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </label>
+        <label className="space-y-2 text-sm font-medium">
+          ZIP code
+          <input
+            name="usZipCode"
+            required
+            inputMode="numeric"
+            pattern="\d{5}(-\d{4})?"
+            placeholder="60601"
+            defaultValue={initialProject?.usZipCode}
+            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </label>
+        <label className="space-y-2 text-sm font-medium">
+          State
+          <input
+            name="usStateCode"
+            required
+            minLength={2}
+            maxLength={2}
+            pattern="[A-Za-z]{2}"
+            placeholder="IL"
+            defaultValue={initialProject?.usStateCode}
+            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm uppercase outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </label>
+        <label className="space-y-2 text-sm font-medium md:col-span-2">
+          Project time zone
+          <input
+            name="timeZone"
+            required
+            placeholder="America/Chicago"
+            aria-describedby="project-time-zone-help"
+            defaultValue={initialProject?.timeZone}
+            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+          <span
+            id="project-time-zone-help"
+            className="block text-xs font-normal text-muted-foreground"
+          >
+            Confirm the IANA time zone for this jobsite; the state alone does
+            not determine it.
+          </span>
+        </label>
+      </section>
+
+      <section className="grid gap-5 lg:grid-cols-2">
+        <fieldset className="space-y-3 rounded-lg border border-border bg-card p-5 shadow-sm">
+          <legend className="px-1 text-sm font-semibold">Project crew</legend>
+          <label className="space-y-2 text-sm font-medium">
+            Select one supervisor
+            <select
+              required
+              aria-label="Select one supervisor"
+              value={supervisorId}
+              onChange={(event) => setSupervisorId(event.target.value)}
+              className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="">Choose a company supervisor</option>
+              {supervisors.map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {profile.clerkUserId}
+                </option>
+              ))}
+            </select>
+          </label>
+          {supervisors.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              No supervisor profiles are available in this company. Add a
+              supervisor profile, then reload this page.
+            </p>
+          ) : null}
+          <div className="space-y-2">
+            <p className="text-sm font-medium">Assigned workers</p>
+            {workers.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                No worker profiles are available yet.
+              </p>
+            ) : (
+              <ul className="max-h-48 space-y-2 overflow-auto">
+                {workers.map((profile) => (
+                  <li key={profile.id}>
+                    <label className="flex items-start gap-3 rounded-md border border-border px-3 py-2 text-sm hover:bg-muted/40">
+                      <input
+                        type="checkbox"
+                        checked={assignedWorkerIds.includes(profile.id)}
+                        onChange={() => toggleWorker(profile.id)}
+                        className="mt-0.5 size-4 accent-primary"
+                      />
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">
+                          {profile.clerkUserId}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {profile.workerType
+                            ? workerTypeLabel(profile.workerType)
+                            : "Worker type not set"}
+                        </span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </fieldset>
+
+        <fieldset className="space-y-3 rounded-lg border border-border bg-card p-5 shadow-sm">
+          <legend className="px-1 text-sm font-semibold">
+            Direct hourly rates (USD/LH)
+          </legend>
+          <p className="text-xs text-muted-foreground">
+            Enter only rates used by this project. A missing rate keeps its
+            planned or actual cost unavailable.
+          </p>
+          {isEditing ? (
+            <p className="text-xs text-muted-foreground">
+              Existing rates can be changed, but cannot be removed because
+              historical shifts retain their rate snapshots.
+            </p>
+          ) : null}
+          <div className="grid max-h-72 gap-3 overflow-auto sm:grid-cols-2">
+            {WORKER_TYPES.map((workerType) => (
+              <label
+                key={workerType}
+                className="space-y-1.5 text-xs font-medium"
+              >
+                {workerTypeLabel(workerType)}
+                <span className="flex items-center rounded-md border border-input bg-background px-3">
+                  <span className="text-muted-foreground">$</span>
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    inputMode="decimal"
+                    aria-label={`${workerTypeLabel(workerType)} hourly rate`}
+                    value={laborRates[workerType] ?? ""}
+                    onChange={(event) =>
+                      setLaborRates((current) => ({
+                        ...current,
+                        [workerType]: event.target.value,
+                      }))
+                    }
+                    className="h-10 w-full bg-transparent px-2 text-sm tabular-nums outline-none"
+                  />
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      </section>
+
+      <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
+        <ProjectGeofenceEditor
+          polygon={geofence}
+          onPolygonChange={setGeofence}
+        />
+      </section>
+
+      <footer className="flex flex-col-reverse justify-between gap-3 sm:flex-row sm:items-center">
+        <p className="text-xs text-muted-foreground">
+          Project work packages can be managed from settings.
+        </p>
+        <button
+          type="submit"
+          disabled={submitting || supervisors.length === 0 || !geofence}
+          className="inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {submitting
+            ? isEditing
+              ? "Saving settings…"
+              : "Creating project…"
+            : isEditing
+              ? "Save project settings"
+              : "Create project"}
+        </button>
+      </footer>
+    </form>
+  );
+}
