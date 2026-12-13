@@ -128,7 +128,7 @@ export interface WorkPackage {
   unit: PackageUnit;                 // Never mix unlike units across packages
   plannedQuantity: number;
   targetLH: number;
-  primaryWorkerType: WorkerType;
+  primaryWorkerType?: WorkerType; // Required for new packages; absent legacy values make planned cost unavailable.
   subZoneId?: string;                // Links package to a GeoJSON sub-zone on map
   activityWindow?: { startDate: string; endDate: string }; // Reference only; not schedule baseline
 }

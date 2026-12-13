@@ -1,4 +1,5 @@
 import mongoose, { Schema, model, type Document, type Model } from "mongoose";
+import { WORKER_TYPES, type WorkerType } from "../worker-types";
 
 export type WorkPackageUnit = "CY" | "SF" | "ST" | "LF" | "EA";
 
@@ -8,6 +9,7 @@ export interface WorkPackageDocument extends Document {
   unit: WorkPackageUnit;
   plannedQuantity: number;
   targetHours: number;
+  primaryWorkerType?: WorkerType;
   subZoneId?: string;
   activityWindowStart: Date;
   activityWindowEnd: Date;
@@ -26,6 +28,7 @@ const workPackageSchema = new Schema<WorkPackageDocument>(
     },
     plannedQuantity: { type: Number, required: true },
     targetHours: { type: Number, required: true },
+    primaryWorkerType: { type: String, enum: WORKER_TYPES },
     subZoneId: { type: String },
     activityWindowStart: { type: Date, required: true },
     activityWindowEnd: { type: Date, required: true },
