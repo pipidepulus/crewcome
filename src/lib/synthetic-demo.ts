@@ -1,9 +1,5 @@
 import { reconcileLaborHours } from "../services/labor-reconciliation";
-
-type WorkerType =
-  | "general_laborer" | "heavy_equipment_operator" | "concrete_finisher"
-  | "ironworker_steel_erector" | "roofer" | "exterior_panel_installer"
-  | "fire_sprinkler_fitter" | "loading_dock_installer" | "electrical_lighting_installer";
+import type { WorkerType } from "./worker-types";
 type Unit = "CY" | "SF" | "ST" | "LF" | "EA";
 type Position = [number, number];
 type Polygon = { type: "Polygon"; coordinates: Position[][] };

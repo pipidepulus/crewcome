@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { Types } from "mongoose";
 import { connectDatabase } from "./mongodb";
 import type { ProjectAccessRepository } from "./project-auth";
 
 const id = z.string().min(1);
+const companyObjectId = z.string().regex(/^[a-f\d]{24}$/i);
 const companySchema = z.object({ _id: id });
 const projectSchema = z.object({
   _id: id,
@@ -23,12 +25,15 @@ async function database() {
 export const projectAccessRepository: ProjectAccessRepository = {
   async findCompany(companyId) {
     const db = await database();
-    const records = await db.collection<{ _id: string }>("companies")
-      .find({ _id: companyId }, { projection: { _id: 1 } })
+    const objectId = new Types.ObjectId(companyObjectId.parse(companyId));
+    const records = await db.collection<{ _id: Types.ObjectId }>("companies")
+      .find({ _id: objectId }, { projection: { _id: 1 } })
       .limit(2).toArray();
     if (records.length > 1) throw new Error("Company identity is ambiguous");
     if (!records.length) return null;
-    const { _id } = companySchema.parse(records[0]);
+    const { _id } = companySchema.parse({
+      _id: records[0]._id.toString(),
+    });
     return { id: _id };
   },
   async findProject(projectId) {

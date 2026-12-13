@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Types } from "mongoose";
 
 const database = vi.hoisted(() => ({
   collection: vi.fn(),
@@ -14,28 +15,43 @@ vi.mock("../src/lib/mongodb", () => ({
 
 import { projectAccessRepository } from "../src/lib/project-access-repository";
 
+const companyId = "0123456789abcdef01234567";
+const companyObjectId = new Types.ObjectId(companyId);
+
 describe("MongoDB project access repository", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     database.collection.mockReturnValue(database);
     database.find.mockReturnValue(database);
     database.limit.mockReturnValue(database);
-    database.toArray.mockResolvedValue([]);
+    database.toArray.mockReset().mockResolvedValue([]);
     database.findOne.mockResolvedValue(null);
   });
 
   it("loads the company by its server-stored identifier", async () => {
     database.toArray
-      .mockResolvedValueOnce([{ _id: "company_1" }])
-      .mockResolvedValueOnce([{ _id: "profile_1", companyId: "company_1", clerkUserId: "clerk_user" }]);
-    await expect(projectAccessRepository.findCompany("company_1")).resolves.toEqual({
-      id: "company_1",
+      .mockResolvedValueOnce([{ _id: companyObjectId }])
+      .mockResolvedValueOnce([
+        { _id: "profile_1", companyId, clerkUserId: "clerk_user" },
+      ]);
+    await expect(projectAccessRepository.findCompany(companyId)).resolves.toEqual({
+      id: companyId,
     });
-    await expect(projectAccessRepository.findProfile("clerk_user", "company_1")).resolves.toEqual({
-      id: "profile_1", companyId: "company_1", clerkUserId: "clerk_user",
+    await expect(projectAccessRepository.findProfile("clerk_user", companyId)).resolves.toEqual({
+      id: "profile_1",
+      companyId,
+      clerkUserId: "clerk_user",
     });
-    expect(database.find).toHaveBeenNthCalledWith(1, { _id: "company_1" }, expect.any(Object));
-    expect(database.find).toHaveBeenNthCalledWith(2, { clerkUserId: "clerk_user", companyId: "company_1" }, expect.any(Object));
+    expect(database.find).toHaveBeenNthCalledWith(
+      1,
+      { _id: companyObjectId },
+      expect.any(Object),
+    );
+    expect(database.find).toHaveBeenNthCalledWith(
+      2,
+      { clerkUserId: "clerk_user", companyId },
+      expect.any(Object),
+    );
   });
 
   it("loads the project assignment by its server-stored identifier", async () => {
@@ -49,15 +65,15 @@ describe("MongoDB project access repository", () => {
   });
 
   it("returns no record without inventing access data", async () => {
-    await expect(projectAccessRepository.findCompany("company_1")).resolves.toBeNull();
+    await expect(projectAccessRepository.findCompany(companyId)).resolves.toBeNull();
     await expect(projectAccessRepository.findProject("project_1")).resolves.toBeNull();
-    await expect(projectAccessRepository.findProfile("clerk_user", "company_1")).resolves.toBeNull();
+    await expect(projectAccessRepository.findProfile("clerk_user", companyId)).resolves.toBeNull();
   });
 
   it("rejects ambiguous company or profile records", async () => {
     database.toArray.mockResolvedValue([{ _id: "one" }, { _id: "two" }]);
-    await expect(projectAccessRepository.findCompany("company_1")).rejects.toThrow();
-    await expect(projectAccessRepository.findProfile("clerk_user", "company_1")).rejects.toThrow();
+    await expect(projectAccessRepository.findCompany(companyId)).rejects.toThrow();
+    await expect(projectAccessRepository.findProfile("clerk_user", companyId)).rejects.toThrow();
   });
 
   it("rejects malformed stored project assignments", async () => {
