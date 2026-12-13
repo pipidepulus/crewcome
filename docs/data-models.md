@@ -104,7 +104,7 @@ export interface Project {
   status: "planning" | "active" | "completed" | "archived";
   isDemoSeed: boolean;               // true for the 40,000 SF Warehouse Demo
   usZipCode: string;                 // Used for USA material supplier pricing
-  usStateCode: string;               // Used for EstimationPro regional multipliers
+  usStateCode: string;               // US jobsite state code
   timeZone: string;                  // Admin-confirmed IANA time zone
   timeZoneHistory: ProjectTimeZoneEntry[];
   supervisorId: string;              // STRICT: Exactly 1 assigned supervisor per project
@@ -275,7 +275,7 @@ export interface ProductionReport {
   photoUrl?: string;
   notes?: string;
   aiAssisted?: {
-    model: "openai/gpt-6-luna";
+    model: "gpt-6-luna";
     originalPromptText: string;
     confidence: number;
   };
@@ -287,43 +287,48 @@ export interface ProductionReport {
   };
 }
 
-// 9. MaterialQuote (Only Quotes Stored in MongoDB — No Price Catalog)
+// 9. MaterialQuote (Internal Price-Research Snapshot — No Price Catalog)
 export interface MaterialQuote {
   _id: string;
+  companyId: string;
   projectId: string;
-  workPackageId?: string;
-  requestedByUserId: string;
-  usZipCode: string;
-  providerSources: Array<"estimationpro" | "serpapi_homedepot" | "zinc_mcp">;
-  lineItems: Array<{
-    description: string;
-    quantity: number;
-    unit: string;
-    unitPriceUsd: number;
-    extendedPriceUsd: number;
-    supplierName: string;            // e.g., "The Home Depot", "Lowe's", "EstimationPro US Benchmark"
-    externalSkuOrCode?: string;
-    externalProductUrl?: string;
-  }>;
-  totalEstimatedUsd: number;
-  isNonBinding: true;                // Reference quote only; no order/inventory effect
-  quotedAt: Date;
-  expiresAt: Date;
-  excludedScopeApproval?: {
-    excludedProducts: string[];
-    byAdminId: string;
-    at: Date;
-  };
-  externalPurchases: Array<{
-    confirmedByAdminId: string;
-    confirmedAt: Date;
+  createdByUserId: string;
+  title: string;
+  query: string;
+  requestedQuantity: number;
+  requestedUnit: string;
+  status: "draft" | "saved";
+  isNonBinding: true;
+  aiSummary: string;
+  advisoryFlags: string[];
+  aiModel: string;
+  providerResults: Array<{
+    source: "zinc_mcp" | "cintra_supply_mcp" | "ssg_mfg_mcp" | "omnicost_mcp";
+    status:
+      | "available"
+      | "unavailable"
+      | "not-applicable"
+      | "requires-confirmation"
+      | "pending";
+    checkedAt: Date;
     items: Array<{
-      description: string;
-      quantity: number;
+      item: string;
+      priceUsd: number;
       unit: string;
-      unitPricePaidUsd: number;
+      kind:
+        | "catalog_price"
+        | "catalog_benchmark"
+        | "budgetary_estimate"
+        | "supplier_quote";
+      observedAt: Date;
+      sourceUrl?: string;
     }>;
+    message?: string;
+    error?: string;
+    externalReference?: string;
   }>;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 // 10. ReportExportLog (Office Admin Report Downloads)
@@ -334,6 +339,7 @@ export interface ReportExportLog {
   projectIds: string[];
   reportType: "attendance_summary" | "labor_cost_usd" | "package_productivity" | "full_bundle";
   format: "csv" | "json";
+  dateRange: { startDate: string; endDate: string };
   createdAt: Date;
 }
 ```
