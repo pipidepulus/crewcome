@@ -2,9 +2,10 @@
 
 ## High-Level System Architecture
 
-Current Route Handlers are under `/api/register` and `/api/admin/*`. The Field
-attendance/report flow below is planned; its offline queue and `/api/v1`
-endpoints are not implemented yet.
+Current registration and Admin Route Handlers are under `/api/register` and
+`/api/admin/*`. Production-report GET/POST and supervisor-review PATCH routes
+are implemented under `/api/v1/projects/[id]/production-reports`. Field
+attendance endpoints, the PWA client, and its offline queue remain planned.
 
 ```mermaid
 flowchart TB
@@ -16,7 +17,7 @@ flowchart TB
 
     subgraph Render["Render Standard Node (Next.js 16)"]
         PX["proxy.ts (Clerk middleware; not a role guard)"]
-        API["Current /api/* Route Handlers (registration, admin)"]
+        API["Route Handlers: /api (registration/Admin), /api/v1 (production reports)"]
         GEO["Geo Service (Turf.js)"]
         AGT["AI Orchestrator (Responses API)"]
         US["US Supplier Adapters"]
@@ -24,7 +25,7 @@ flowchart TB
 
     subgraph Cloud["Managed Services"]
         CLK["Clerk (Identity)"]
-        MDB["MongoDB Atlas (2dsphere, ACID Tx, MaterialQuotes)"]
+        MDB["MongoDB Atlas (GeoJSON fields, ACID Tx, MaterialQuotes)"]
         OPENAI["OpenAI Responses API (gpt-6-luna)"]
         EXT["Price Research MCPs<br/>(Zinc, Cintra Supply, SSG MFG, Omnicost)"]
     end
@@ -43,33 +44,35 @@ flowchart TB
     US --> EXT
 ```
 
-## Planned Field API Flow (Not Yet Implemented)
+## Production Report API and Planned Field Client Flow
 
-The following is a target workflow for the future Field API. Current
-registration and admin endpoints remain under `/api`; Field endpoints will use
-`/api/v1` when implemented. The PWA submission flow and offline queue shown
-here are not working code paths yet.
+Current registration and Admin endpoints remain under `/api`. Production
+report GET/POST and supervisor-review PATCH are implemented under `/api/v1`.
+The Field PWA, attendance endpoints, and IndexedDB offline queue shown below
+are not working code paths yet.
 
 ```mermaid
 sequenceDiagram
     actor Worker as Worker Phone (/field)
-    participant PWA as PWA Client (IndexedDB + Turf.js)
-    participant API as Planned Field API (/api/v1)
-    participant Geo as Geo Validator (Turf.js + 2dsphere)
+    participant PWA as Planned PWA Client (IndexedDB; not implemented)
+    participant API as Production Report API (/api/v1/projects/{id}/production-reports)
+    participant Geo as Geo Validator (Turf.js)
     participant DB as MongoDB Atlas
 
-    Worker->>PWA: Tap Clock-In / Log Production (+ optional photo or AI note)
+    Worker->>PWA: Tap Log Production (+ optional photoUrl or AI-assisted draft)
     PWA->>Worker: Request one-time GPS (enableHighAccuracy: true)
     Worker-->>PWA: lat, lng, accuracyMeters, deviceCapturedAt
-    Note over PWA: If offline, queue in IndexedDB preserving original timestamp & GPS
-    PWA->>API: POST payload + raw GPS telemetry
-    API->>Geo: Validate against Project perimeter & sub-zone polygons
+    Note over PWA: Offline queue in IndexedDB is planned, not implemented
+    PWA->>API: POST /api/v1/projects/{id}/production-reports + raw GPS
+    API->>Geo: Validate Project perimeter and match a sub-zone
     Note over Geo: Evaluate accuracy and perimeter independently
     Geo-->>API: Primary status + all applicable flags + matchedZoneId
-    Note over API: Allow and flag low accuracy, outside perimeter, or both; note is optional
-    API->>DB: Save immutable raw record + geofenceAudit
+    Note over API: Accept low accuracy/outside perimeter; photoUrl is a URL reference only
+    API->>DB: Save ProductionReport; preserve submitted quantity/GPS and set review pending
     DB-->>API: 201 Created
-    API-->>PWA: Render Green / Amber / Red badge
+    API-->>PWA: Return report and server-derived GPS flags
+
+Clock-in/out APIs and the Field client flow remain planned.
 ```
 
 ## Role Hierarchy & Surface Separation
@@ -291,7 +294,7 @@ crewcome/
 │   │   ├── mongodb.ts               # Singleton Mongoose connection + attachDatabasePool
 │   │   ├── auth.ts                  # Clerk auth() + strict role & single-supervisor project guards
 │   │   └── geo.ts                   # Turf.js geofence & GPS accuracy validation helpers
-│   ├── models/                      # Mongoose schemas & 2dsphere indexes
+│   ├── models/                      # Mongoose schemas
 │   ├── services/                    # Domain services (projects, attendance, allocation, production, cost, exports, quotes)
 │   ├── schemas/                     # Shared Zod schemas (API + Forms + AI Structured Outputs)
 │   ├── db/seed/                     # Warehouse demo seed (including GeoJSON map polygons & sample pins)

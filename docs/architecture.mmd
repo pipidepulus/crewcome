@@ -7,17 +7,17 @@ flowchart TB
 
     subgraph Render["Render Standard Node (Next.js 16)"]
         PX["proxy.ts (Clerk middleware; not a role guard)"]
-        API["Current /api/* Route Handlers (registration, admin)"]
+        API["Route Handlers: /api (registration/Admin), /api/v1 (production reports)"]
         GEO["Geo Service (Turf.js)"]
         AGT["AI Orchestrator (Responses API)"]
         US["US Supplier Adapters"]
     end
 
-    %% Planned Field API endpoints will use /api/v1; they are not implemented yet.
+    %% Production-report routes are implemented under /api/v1; attendance and offline Field flows remain planned.
 
     subgraph Cloud["Managed Services"]
         CLK["Clerk (Identity)"]
-        MDB["MongoDB Atlas (2dsphere, ACID Tx, MaterialQuotes)"]
+        MDB["MongoDB Atlas (GeoJSON fields, ACID Tx, MaterialQuotes)"]
         OPENAI["OpenAI Responses API (gpt-6-luna)"]
         EXT["Price Research MCPs<br/>(Zinc, Cintra Supply, SSG MFG, Omnicost)"]
     end

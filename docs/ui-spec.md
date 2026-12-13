@@ -93,6 +93,13 @@ See [daily hours reconciliation](data-models.md#daily-hours-reconciliation).
 | `/field/punch` | **On-Demand GPS Punch**: Requests `navigator.geolocation.getCurrentPosition({ enableHighAccuracy: true })` on submit. Shows live accuracy (`±12m`) & local Turf.js preview (`In Zone` / `Outside Perimeter`). If outside or low accuracy, prompts optional short note instead of blocking. |
 | `/field/report` | **Production Report + AI Quick Entry**: Select Work Package, enter quantity (in package's native unit), optional camera capture (`capture="environment"`), and optional **AI Quick Fill** input where worker types/dictates a note and `gpt-6-luna` fills a draft for one-tap confirmation. |
 
+The production-report API is implemented at
+`GET`/`POST /api/v1/projects/{id}/production-reports` and
+`PATCH /api/v1/projects/{id}/production-reports/{reportId}`. The Field UI and
+offline queue remain planned. The API accepts `photoUrl` only as an HTTPS URL
+reference; binary upload, storage, compression, and image-size policy are not
+implemented.
+
 Show pending punches and photos and their synchronization state. Let the worker
 retry and authorize removal of local copies only after synchronization is
 confirmed. Warn that browser storage may evict pending data. See

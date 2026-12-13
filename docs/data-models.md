@@ -19,14 +19,15 @@ document references and embedded data.
 
 ## Core Data Structures
 
-All models live in `src/lib/models/` with Zod validation schemas defined inline in each model file.
+Mongoose models live in `src/lib/models/`; associated Zod request schemas are
+colocated or defined in adjacent `src/lib/*-validation.ts` modules.
 
 
 ```typescript
 // 1. GeoJSON & Telemetry Primitives
 export interface GeoJSONPolygon {
   type: "Polygon";
-  coordinates: number[][][]; // [[[lng, lat], ...]] — closed ring, indexed with 2dsphere
+  coordinates: number[][][]; // [[[lng, lat], ...]] — closed ring, validated with Turf.js
 }
 
 export interface GpsTelemetry {
@@ -110,7 +111,7 @@ export interface Project {
   timeZoneHistory: ProjectTimeZoneEntry[];
   supervisorId: string;              // STRICT: Exactly 1 assigned supervisor per project
   assignedWorkerIds: string[];
-  geofence: GeoJSONPolygon;          // 2dsphere indexed perimeter
+  geofence: GeoJSONPolygon;          // Turf.js validation; no 2dsphere index is currently defined
   gpsAccuracyThresholdMeters: number; // Default: 50; may be stricter, never higher
   subZones: ProjectSubZone[];
   laborRatesUsd: Partial<Record<WorkerType, number>>; // Direct USD/LH per worker type
@@ -287,6 +288,23 @@ export interface ProductionReport {
     adjustedQuantity?: number;
   };
 }
+
+`ProductionReport` is persisted in the `production_reports` collection by
+`src/lib/models/production-report.ts`. Its request schemas are in
+`src/lib/production-report-validation.ts`. The collection API is
+`/api/v1/projects/{id}/production-reports`: assigned workers create reports
+and can list only their own; the assigned supervisor can list project reports
+and review them with `PATCH`. The API derives the package unit and geofence
+status, flags, and matched sub-zone on the server. Review changes only
+`supervisorValidation`; it does not replace the submitted quantity or GPS.
+Listings accept optional `workDate` and `status` filters and use `limit` (1–100)
+and an ObjectId `cursor`.
+
+`photoUrl` is an optional HTTPS URL reference (maximum 2,048 characters), not
+an uploaded file. No binary image-size limit, storage integration, or
+compression policy is implemented. The Field PWA/offline queue and idempotent
+retry flow remain planned; `gps.syncedOffline` is metadata only. The model
+supports optional AI-assistance metadata, but AI Quick-Fill is not implemented.
 
 // 9. MaterialQuote (Internal Price-Research Snapshot — No Price Catalog)
 export interface MaterialQuote {

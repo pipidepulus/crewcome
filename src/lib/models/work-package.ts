@@ -1,7 +1,8 @@
 import mongoose, { Schema, model, type Document, type Model } from "mongoose";
 import { WORKER_TYPES, type WorkerType } from "../worker-types";
 
-export type WorkPackageUnit = "CY" | "SF" | "ST" | "LF" | "EA";
+export const WORK_PACKAGE_UNITS = ["CY", "SF", "ST", "LF", "EA"] as const;
+export type WorkPackageUnit = (typeof WORK_PACKAGE_UNITS)[number];
 
 export interface WorkPackageDocument extends Document {
   projectId: string;
@@ -24,7 +25,7 @@ const workPackageSchema = new Schema<WorkPackageDocument>(
     unit: {
       type: String,
       required: true,
-      enum: ["CY", "SF", "ST", "LF", "EA"],
+      enum: [...WORK_PACKAGE_UNITS],
     },
     plannedQuantity: { type: Number, required: true },
     targetHours: { type: Number, required: true },

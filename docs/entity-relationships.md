@@ -73,6 +73,12 @@ specified model:
   validation, which may reference the validating supervisor.
 - `MaterialQuote`: supplier sources and quote line items.
 
+`ProductionReport` is stored in `production_reports`. Its project, work-package,
+and submitting-user links are identifiers; GPS, geofence results, and
+supervisor-validation data are embedded. The project-scoped API is
+`GET`/`POST /api/v1/projects/{id}/production-reports` with supervisor review at
+`PATCH /api/v1/projects/{id}/production-reports/{reportId}`.
+
 Multiple attendance records may contribute to a project, worker, and work date,
 and one attendance interval can contribute portions to multiple dates. Approved
 hours for each date are summed and reconciled with the single `LaborAllocation`

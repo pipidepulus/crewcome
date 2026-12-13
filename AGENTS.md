@@ -19,7 +19,7 @@
 | Web & PWA | Next.js 16 (App Router, `proxy.ts`), React 19, TypeScript (strict) |
 | Hosting | Render (standard Node.js, Mongoose singleton pooling) |
 | Auth & RBAC | Clerk (`@clerk/nextjs`; identity only, roles stored in MongoDB `UserProfile`: `admin`, `supervisor`, `worker`) |
-| Database & Spatial | MongoDB Atlas (Mongoose, GeoJSON + `2dsphere` indexes, ACID transactions) |
+| Database & Spatial | MongoDB Atlas (Mongoose, GeoJSON fields, ACID transactions; no `2dsphere` indexes are currently defined) |
 | Maps & Geofencing | MapLibre GL JS + OpenFreeMap + GeoJSON + Turf.js |
 | AI & Models | OpenAI Responses API directly (`OPENAI_API_KEY`; `AI_MODEL`, default `gpt-6-luna`) |
 | US Material Price Research (Admin only) | Zinc, Cintra Supply, SSG MFG, and Omnicost MCP |

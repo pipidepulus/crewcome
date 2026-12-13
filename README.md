@@ -16,7 +16,7 @@ Anyone who self-registers automatically receives an `admin` role in the single o
 | Web & PWA | Next.js 16 (App Router, `proxy.ts`), React 19, TypeScript (strict) |
 | Hosting | Render (standard Node.js; configured by `render.yaml`) |
 | Auth & RBAC | Clerk (`@clerk/nextjs`; identity only, roles in MongoDB `UserProfile`) |
-| Database & Spatial | MongoDB Atlas (Mongoose, GeoJSON + `2dsphere` indexes, ACID transactions) |
+| Database & Spatial | MongoDB Atlas (Mongoose, GeoJSON fields, ACID transactions; no `2dsphere` indexes are currently defined) |
 | Maps & Geofencing | MapLibre GL JS + OpenFreeMap + GeoJSON + Turf.js |
 | AI & Models | OpenAI Responses API directly (`gpt-6-luna`, configured by `AI_MODEL`) |
 | US Material Price Research | Zinc, Cintra Supply, SSG MFG, and Omnicost MCP; internal non-binding snapshots |
