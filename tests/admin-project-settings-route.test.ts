@@ -1,0 +1,276 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  requireProjectAccess: vi.fn(),
+  connectMongo: vi.fn(),
+  projectFindOne: vi.fn(),
+  projectFindOneAndUpdate: vi.fn(),
+  userProfileFindOne: vi.fn(),
+  userProfileFind: vi.fn(),
+  repository: {},
+}));
+
+vi.mock("../src/lib/project-auth", () => ({
+  requireProjectAccess: mocks.requireProjectAccess,
+}));
+
+vi.mock("../src/lib/project-access-repository", () => ({
+  projectAccessRepository: mocks.repository,
+}));
+
+vi.mock("../src/lib/connect-mongodb", () => ({
+  default: mocks.connectMongo,
+}));
+
+vi.mock("../src/lib/models/project", () => ({
+  Project: {
+    findOne: mocks.projectFindOne,
+    findOneAndUpdate: mocks.projectFindOneAndUpdate,
+  },
+}));
+
+vi.mock("../src/lib/models/user-profile", () => ({
+  UserProfile: {
+    findOne: mocks.userProfileFindOne,
+    find: mocks.userProfileFind,
+  },
+}));
+
+import { PATCH } from "../src/app/api/admin/projects/[id]/route";
+
+const supervisorId = "aaaaaaaaaaaaaaaaaaaaaaaa";
+const workerId = "bbbbbbbbbbbbbbbbbbbbbbbb";
+const expectedUpdatedAt = "2026-03-07T12:00:00.000Z";
+
+function currentProject() {
+  return {
+    _id: "project_1",
+    companyId: "company_1",
+    name: "Warehouse",
+    code: "WH-01",
+    usZipCode: "60601",
+    usStateCode: "IL",
+    timeZone: "America/Chicago",
+    timeZoneHistory: [],
+    supervisorId,
+    assignedWorkerIds: [workerId],
+    geofence: {
+      type: "Polygon",
+      coordinates: [
+        [
+          [-87.63, 41.88],
+          [-87.62, 41.88],
+          [-87.62, 41.89],
+          [-87.63, 41.88],
+        ],
+      ],
+    },
+    gpsAccuracyThresholdMeters: 50,
+    subZones: [],
+    laborRatesUsd: { general_laborer: 24 },
+    laborRateHistory: [
+      {
+        workerType: "general_laborer",
+        rateUsd: 24,
+        effectiveAt: new Date("2026-01-01T00:00:00.000Z"),
+        confirmedByAdminId: "clerk_admin_1",
+      },
+    ],
+    createdByAdminId: "clerk_admin_1",
+    updatedAt: new Date(expectedUpdatedAt),
+  };
+}
+
+function settingsInput(overrides: Record<string, unknown> = {}) {
+  return {
+    name: "Warehouse Expansion",
+    code: "WH-02",
+    usZipCode: "60601",
+    usStateCode: "IL",
+    timeZone: "America/Denver",
+    supervisorId,
+    assignedWorkerIds: [workerId],
+    geofence: currentProject().geofence,
+    gpsAccuracyThresholdMeters: 50,
+    subZones: [],
+    laborRatesUsd: {
+      general_laborer: 28,
+      concrete_finisher: 35,
+    },
+    expectedUpdatedAt,
+    ...overrides,
+  };
+}
+
+function settingsRequest(value: unknown): Request {
+  return new Request("http://localhost/api/admin/projects/project_1", {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(value),
+  });
+}
+
+describe("admin project settings route", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-03-08T09:30:00.000Z"));
+    vi.clearAllMocks();
+    mocks.requireProjectAccess.mockResolvedValue({
+      userId: "clerk_admin_1",
+      companyId: "company_1",
+      projectId: "project_1",
+      role: "admin",
+    });
+    mocks.connectMongo.mockResolvedValue(undefined);
+    mocks.projectFindOne.mockReturnValue({
+      lean: vi.fn().mockResolvedValue(currentProject()),
+    });
+    mocks.userProfileFindOne.mockReturnValue({
+      lean: vi.fn().mockResolvedValue({ _id: supervisorId }),
+    });
+    mocks.userProfileFind.mockReturnValue({
+      lean: vi.fn().mockResolvedValue([{ _id: workerId }]),
+    });
+    mocks.projectFindOneAndUpdate.mockReturnValue({
+      lean: vi.fn().mockResolvedValue({
+        ...currentProject(),
+        name: "Warehouse Expansion",
+      }),
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("scopes updates and appends only changed rates and time-zone history", async () => {
+    const response = await PATCH(
+      settingsRequest(settingsInput()),
+      { params: Promise.resolve({ id: "project_1" }) },
+    );
+
+    expect(response.status).toBe(200);
+    expect(mocks.requireProjectAccess).toHaveBeenCalledWith(
+      "project_1",
+      ["admin"],
+      mocks.repository,
+    );
+    expect(mocks.projectFindOne).toHaveBeenCalledWith({
+      _id: "project_1",
+      companyId: "company_1",
+    });
+    expect(mocks.userProfileFindOne).toHaveBeenCalledWith({
+      _id: supervisorId,
+      companyId: "company_1",
+      role: "supervisor",
+    });
+    expect(mocks.userProfileFind).toHaveBeenCalledWith({
+      _id: { $in: [workerId] },
+      companyId: "company_1",
+      role: "worker",
+    });
+
+    const [filter, update] = mocks.projectFindOneAndUpdate.mock.calls[0];
+    expect(filter).toEqual({
+      _id: "project_1",
+      companyId: "company_1",
+      updatedAt: new Date(expectedUpdatedAt),
+    });
+    expect(update.$set).toEqual(
+      expect.objectContaining({
+        name: "Warehouse Expansion",
+        code: "WH-02",
+        supervisorId,
+        assignedWorkerIds: [workerId],
+        laborRatesUsd: {
+          general_laborer: 28,
+          concrete_finisher: 35,
+        },
+      }),
+    );
+    expect(update.$set).not.toHaveProperty("companyId");
+    expect(update.$push.timeZoneHistory).toEqual({
+      timeZone: "America/Denver",
+      effectiveAt: new Date("2026-03-08T09:30:00.000Z"),
+      confirmedByAdminId: "clerk_admin_1",
+    });
+    expect(update.$push.laborRateHistory.$each).toEqual(
+      expect.arrayContaining([
+        {
+          workerType: "general_laborer",
+          rateUsd: 28,
+          effectiveAt: new Date("2026-03-08T09:30:00.000Z"),
+          confirmedByAdminId: "clerk_admin_1",
+        },
+        {
+          workerType: "concrete_finisher",
+          rateUsd: 35,
+          effectiveAt: new Date("2026-03-08T09:30:00.000Z"),
+          confirmedByAdminId: "clerk_admin_1",
+        },
+      ]),
+    );
+    expect(update.$push.laborRateHistory.$each).toHaveLength(2);
+  });
+
+  it("rejects team members outside the project company without updating", async () => {
+    mocks.userProfileFindOne.mockReturnValue({
+      lean: vi.fn().mockResolvedValue(null),
+    });
+
+    const response = await PATCH(
+      settingsRequest(settingsInput()),
+      { params: Promise.resolve({ id: "project_1" }) },
+    );
+
+    expect(response.status).toBe(400);
+    expect(mocks.projectFindOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it("rejects stale project settings before validating team changes", async () => {
+    const response = await PATCH(
+      settingsRequest(settingsInput({ expectedUpdatedAt: "2026-03-06T12:00:00.000Z" })),
+      { params: Promise.resolve({ id: "project_1" }) },
+    );
+
+    expect(response.status).toBe(409);
+    expect(mocks.userProfileFindOne).not.toHaveBeenCalled();
+    expect(mocks.projectFindOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it("rejects removing a configured rate instead of losing its effective history", async () => {
+    const response = await PATCH(
+      settingsRequest(
+        settingsInput({ laborRatesUsd: { concrete_finisher: 35 } }),
+      ),
+      { params: Promise.resolve({ id: "project_1" }) },
+    );
+
+    expect(response.status).toBe(400);
+    expect(mocks.userProfileFindOne).not.toHaveBeenCalled();
+    expect(mocks.projectFindOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it("requires sub-zones in the update snapshot instead of clearing them by default", async () => {
+    const response = await PATCH(
+      settingsRequest(settingsInput({ subZones: undefined })),
+      { params: Promise.resolve({ id: "project_1" }) },
+    );
+
+    expect(response.status).toBe(400);
+    expect(mocks.projectFindOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it("reports concurrent updates when the compare-and-swap no longer matches", async () => {
+    mocks.projectFindOneAndUpdate.mockReturnValue({
+      lean: vi.fn().mockResolvedValue(null),
+    });
+
+    const response = await PATCH(
+      settingsRequest(settingsInput()),
+      { params: Promise.resolve({ id: "project_1" }) },
+    );
+
+    expect(response.status).toBe(409);
+  });
+});
