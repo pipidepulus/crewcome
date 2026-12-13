@@ -1,4 +1,14 @@
 import mongoose, { Schema, model, type Document, type Model } from "mongoose";
+import { WORKER_TYPES, type WorkerType } from "../worker-types";
+
+export interface ShiftLaborAttribution {
+  shiftId: string;
+  approvedHoursMs: number;
+  workerType: WorkerType;
+  rateUsd: number;
+  rateEffectiveAt: Date;
+  shiftStartedAt: Date;
+}
 
 export interface AttendanceRecordDocument extends Document {
   projectId: string;
@@ -13,6 +23,7 @@ export interface AttendanceRecordDocument extends Document {
     workPackageId: string;
     durationMs: number;
   }>;
+  shiftLaborAttributions: ShiftLaborAttribution[];
   unallocatedHours: number; // milliseconds
   rawPunchPreserved: boolean; // true if raw punch/telemetry was not overwritten
   gpsFlags?: Array<{
@@ -22,6 +33,45 @@ export interface AttendanceRecordDocument extends Document {
     lng: number;
     accuracyMeters: number;
     deviceCapturedAt: Date;
+  }>;
+  laborCostConsolidation?: {
+    status: "confirmed" | "needs_review";
+    current: {
+      totalCostUsd: number;
+      packageCosts: Array<{ workPackageId: string; costUsd: number }>;
+      unallocatedCostUsd: number;
+    };
+    auditTrail: Array<{
+      previous?: {
+        totalCostUsd: number;
+        packageCosts: Array<{ workPackageId: string; costUsd: number }>;
+        unallocatedCostUsd: number;
+      };
+      updated: {
+        totalCostUsd: number;
+        packageCosts: Array<{ workPackageId: string; costUsd: number }>;
+        unallocatedCostUsd: number;
+      };
+      byAdminId: string;
+      at: Date;
+      reason: string;
+    }>;
+  };
+  laborRateCorrections: Array<{
+    shiftId: string;
+    previous: {
+      workerType: WorkerType;
+      rateUsd: number;
+      rateEffectiveAt: Date;
+    };
+    updated: {
+      workerType: WorkerType;
+      rateUsd: number;
+      rateEffectiveAt: Date;
+    };
+    byAdminId: string;
+    at: Date;
+    reason: string;
   }>;
   createdAt: Date;
   updatedAt: Date;
@@ -43,6 +93,32 @@ const attendanceRecordSchema = new Schema<AttendanceRecordDocument>(
         durationMs: { type: Number, required: true },
       },
     ],
+    shiftLaborAttributions: {
+      type: [
+        new Schema<ShiftLaborAttribution>(
+          {
+            shiftId: { type: String, required: true },
+            approvedHoursMs: { type: Number, required: true, min: 0 },
+            workerType: {
+              type: String,
+              required: true,
+              enum: WORKER_TYPES,
+            },
+            rateUsd: { type: Number, required: true, min: 0.01 },
+            rateEffectiveAt: { type: Date, required: true },
+            shiftStartedAt: { type: Date, required: true },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+      validate: {
+        validator: (attributions: ShiftLaborAttribution[]) =>
+          new Set(attributions.map(({ shiftId }) => shiftId)).size ===
+          attributions.length,
+        message: "Shift labor attribution IDs must be unique per work date.",
+      },
+    },
     unallocatedHours: { type: Number, required: true, default: 0 },
     rawPunchPreserved: { type: Boolean, required: true, default: true },
     gpsFlags: [
@@ -53,6 +129,64 @@ const attendanceRecordSchema = new Schema<AttendanceRecordDocument>(
         lng: { type: Number, required: true },
         accuracyMeters: { type: Number, required: true },
         deviceCapturedAt: { type: Date, required: true },
+      },
+    ],
+    laborCostConsolidation: {
+      status: { type: String, enum: ["confirmed", "needs_review"] },
+      current: {
+        totalCostUsd: { type: Number, min: 0 },
+        packageCosts: [
+          {
+            workPackageId: { type: String, required: true },
+            costUsd: { type: Number, required: true, min: 0 },
+          },
+        ],
+        unallocatedCostUsd: { type: Number, min: 0 },
+      },
+      auditTrail: [
+        {
+          previous: {
+            totalCostUsd: { type: Number, min: 0 },
+            packageCosts: [
+              {
+                workPackageId: { type: String, required: true },
+                costUsd: { type: Number, required: true, min: 0 },
+              },
+            ],
+            unallocatedCostUsd: { type: Number, min: 0 },
+          },
+          updated: {
+            totalCostUsd: { type: Number, required: true, min: 0 },
+            packageCosts: [
+              {
+                workPackageId: { type: String, required: true },
+                costUsd: { type: Number, required: true, min: 0 },
+              },
+            ],
+            unallocatedCostUsd: { type: Number, required: true, min: 0 },
+          },
+          byAdminId: { type: String, required: true },
+          at: { type: Date, required: true },
+          reason: { type: String, required: true },
+        },
+      ],
+    },
+    laborRateCorrections: [
+      {
+        shiftId: { type: String, required: true },
+        previous: {
+          workerType: { type: String, required: true, enum: WORKER_TYPES },
+          rateUsd: { type: Number, required: true, min: 0.01 },
+          rateEffectiveAt: { type: Date, required: true },
+        },
+        updated: {
+          workerType: { type: String, required: true, enum: WORKER_TYPES },
+          rateUsd: { type: Number, required: true, min: 0.01 },
+          rateEffectiveAt: { type: Date, required: true },
+        },
+        byAdminId: { type: String, required: true },
+        at: { type: Date, required: true },
+        reason: { type: String, required: true },
       },
     ],
   },
