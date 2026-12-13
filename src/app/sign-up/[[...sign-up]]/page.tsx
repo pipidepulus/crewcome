@@ -15,13 +15,26 @@ export default function SignUpPage() {
     setStatus("submitting");
     setMessage("");
 
-    // Registration requires live Clerk + MongoDB credentials.
-    // Until MONGODB_URI, CLERK_SECRET_KEY are configured, registration remains unavailable.
-    setMessage(
-      "Registration is not available yet. User profile provisioning " +
-        "requires live Clerk and MongoDB credentials to be configured first."
-    );
-    setStatus("error");
+    try {
+      const response = await fetch("/api/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setStatus("error");
+        setMessage(data.error || "Registration failed");
+        return;
+      }
+
+      setStatus("done");
+      setMessage(data.message || "Account created");
+    } catch (cause) {
+      setStatus("error");
+      setMessage(cause instanceof Error ? cause.message : "Registration failed");
+    }
   };
 
   return (
@@ -30,8 +43,8 @@ export default function SignUpPage() {
         <CardHeader>
           <CardTitle>Create your account</CardTitle>
           <CardDescription>
-            Self-registration for the existing company. You will receive an
-            admin role after your primary email is verified.
+            Sign in with Clerk, then complete registration here. You will
+            receive an admin role after your primary email is verified.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -49,6 +62,9 @@ export default function SignUpPage() {
                 required
                 disabled={status === "submitting"}
               />
+              <p className="text-xs text-slate-500">
+                This must match the verified primary email on your Clerk account.
+              </p>
             </div>
 
             <p className="text-xs text-slate-500">
@@ -61,19 +77,19 @@ export default function SignUpPage() {
 
             {status === "done" && (
               <p className="text-sm text-success">
-                Account created. Please verify your primary email to activate
-                your admin role.
+                {message}. You can now sign in to the admin workspace.
               </p>
             )}
+
+            <Button type="submit" disabled={status === "submitting" || status === "done"}>
+              {status === "submitting" ? "Creating account…" : "Create account"}
+            </Button>
           </form>
         </CardContent>
         <CardFooter>
-          <Button type="submit" disabled={status === "submitting" || status === "done"}>
-            {status === "submitting" ? "Creating account…" : "Create account"}
-          </Button>
           <p className="text-xs text-slate-500 mt-2">
-            Registration requires live Clerk and MongoDB credentials. Contact
-            your admin to configure them.
+            Requires a signed-in Clerk session and configured Clerk + MongoDB
+            credentials.
           </p>
         </CardFooter>
       </Card>

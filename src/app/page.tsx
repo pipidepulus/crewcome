@@ -59,8 +59,7 @@ export default function Home() {
             </div>
             <p className="mt-4 text-sm text-slate-600">
               Self-registration grants an admin role after your primary email is
-              verified. Registration is not yet connected to live Clerk and
-              MongoDB services.
+              verified. Sign in with Clerk, then complete registration.
             </p>
           </div>
           <aside className="rounded-3xl bg-slate-900 p-8 text-white sm:p-10">

@@ -1,4 +1,5 @@
 import { auth } from "@clerk/nextjs/server";
+import connectToDatabase from "./connect-mongodb";
 import { UserProfile } from "./models/user-profile";
 import type { CompanyRole } from "./models/user-profile";
 
@@ -31,6 +32,7 @@ type FindUserProfile = (clerkUserId: string) => Promise<{
 export async function requireCompanyRole(
   allowedRoles: readonly CompanyRole[],
   findUserProfile: FindUserProfile = async (clerkUserId) => {
+    await connectToDatabase();
     const profile = await UserProfile.findOne({ clerkUserId }).lean();
     if (!profile) return null;
     return {
