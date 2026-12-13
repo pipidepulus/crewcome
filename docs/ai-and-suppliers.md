@@ -21,8 +21,8 @@ OpenAI self-serve fine-tuning, Agent Builder, and reusable platform prompts (`/v
    - Output (Zod strict): `{ workPackageId, completedQuantity, unit, notes, confidence }`.
    - Security: Untrusted field input is isolated as user content and cannot override developer rules or mutate DB directly.
 2. **Attendance & Allocation Auditor Agent (`attendanceAuditorAgent`)**:
-   - Input: Daily portions of `AttendanceRecord[]`, `LaborAllocation[]`, and `ProductionReport[]`.
-   - Output: Advisory anomaly list (`MISSING_CHECKOUT`, `LOW_GPS_ACCURACY`, `OUTSIDE_PERIMETER`, `HIGH_UNALLOCATED_LH`). Never auto-approves records.
+   - Input contract: `projectId`, `workDate`, and numeric totals for approved, allocated, and unallocated hours. It does not accept attendance, allocation, or production record arrays; package allocations are embedded in the daily `AttendanceRecord`.
+   - Output: `AttendanceAuditResult` with reconciliation totals, `reconciled`, `discrepancyHours`, free-form advisory flags, and `requiresHumanReview`. It never auto-approves records. The agent is defined but no current user-facing workflow invokes it.
 3. **US Material Price Research Agent (`materialQuoteAgent` — Admin Only)**:
    - Summarizes the status and item descriptions returned by the provider adapters. Numeric prices are excluded from both the model input and output; the server stores provider-sourced USD prices unchanged in the `MaterialQuote` snapshot.
 

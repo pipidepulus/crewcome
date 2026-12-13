@@ -6,11 +6,8 @@ erDiagram
     UserProfile }o..o{ Project : assigned_to
     Project ||..o{ WorkPackage : contains
     Project ||..o{ AttendanceRecord : has
-    UserProfile ||..o{ AttendanceRecord : records_attendance
-    Project ||..o{ LaborAllocation : has
-    UserProfile ||..o{ LaborAllocation : receives_allocation
-    UserProfile ||..o{ LaborAllocation : allocates
-    LaborAllocation }o..o{ WorkPackage : allocates_hours_to
+    UserProfile ||..o{ AttendanceRecord : receives_attendance
+    AttendanceRecord }o..o{ WorkPackage : allocates_hours_to
     Project ||..o{ ProductionReport : has
     WorkPackage ||..o{ ProductionReport : measures
     UserProfile ||..o{ ProductionReport : submits

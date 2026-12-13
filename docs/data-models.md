@@ -135,93 +135,38 @@ export interface WorkPackage {
   activityWindow?: { startDate: string; endDate: string }; // Reference only; not schedule baseline
 }
 
-// 6. AttendanceRecord (Immutable Raw Punches + Approval Audit)
-export interface RawPunch {
-  capturedAt: Date;                  // Punch time recorded by the device
-  serverReceivedAt: Date;            // Punch receipt time assigned by the server
-  gps: GpsTelemetry;
-  geofenceStatus: GeofenceStatus;
-  geofenceFlags: GeofenceFlag[];
-  matchedZoneId?: string;
-  workerNote?: string;
+// 6. AttendanceRecord (current daily aggregate)
+export type AttendanceReviewStatus = "pending" | "approved" | "rejected";
+
+export interface PackageAllocation {
+  workPackageId: string;
+  durationMs: number;
+}
+
+export interface AttendanceAuditSnapshot {
+  reviewStatus: AttendanceReviewStatus;
+  approvedHours: number;             // Milliseconds
+  allocatedPackageHours: PackageAllocation[];
+  unallocatedHours: number;          // Milliseconds
 }
 
 export interface AttendanceAuditEntry {
-  action: "approved" | "adjusted" | "rejected";
-  workDate: string;                  // YYYY-MM-DD (jobsite local date)
-  byReviewerId: string;             // Assigned supervisor for workers; admin for the supervisor
-  at: Date;
-  previousApprovedHours?: number;
-  newApprovedHours: number;
-  reason: string;
-}
-
-export interface AttendanceDailyHours {
-  workDate: string;                  // YYYY-MM-DD (jobsite local date)
-  status: "pending" | "approved" | "flagged" | "rejected";
-  approvedHours: number;             // 0 until approved for this date
-}
-
-export interface ClockReviewSignal {
-  kind: "CLOCK_OFFSET" | "FUTURE_PUNCH" | "CHECKOUT_BEFORE_CHECKIN";
-  detectedAt: Date;
-  offsetRangeMs?: { min: number; max: number };
-}
-
-export interface ClockReviewEntry {
-  outcome: "pending" | "approved" | "adjusted";
-  byReviewerId: string;             // Assigned supervisor for workers; admin for the supervisor
+  action: "approved" | "adjusted" | "allocated" | "rejected";
+  actorId: string;                    // Authenticated Clerk user ID
+  actorProfileId: string;             // MongoDB UserProfile ID
   at: Date;
   reason: string;
+  previous: AttendanceAuditSnapshot;
+  updated: AttendanceAuditSnapshot;
 }
 
-export interface AttendanceLaborRate {
+export interface ShiftLaborAttribution {
+  shiftId: string;
+  approvedHoursMs: number;
   workerType: WorkerType;
   rateUsd: number;
   rateEffectiveAt: Date;
-}
-
-export interface AttendanceLaborRateCorrection {
-  previous: AttendanceLaborRate;
-  updated: AttendanceLaborRate;
-  byAdminId: string;
-  at: Date;
-  reason: string;
-}
-
-export interface AttendanceRecord {
-  _id: string;
-  projectId: string;
-  workerId: string;
-  timeZone?: string;                 // IANA zone used; absent while resolution is pending
-  reviewFlags: Array<"CLOCK_DISCREPANCY" | "TIME_ZONE_UNRESOLVED">;
-  clockReviewSignals: ClockReviewSignal[];
-  clockReviewHistory: ClockReviewEntry[];
-  laborRate?: AttendanceLaborRate;    // Rate for the entire interval, when resolved
-  laborRateCorrections: AttendanceLaborRateCorrection[];
-  rawCheckIn: RawPunch;              // One attendance interval; immutable
-  rawCheckOut?: RawPunch;            // Immutable once recorded
-  dailyHours: AttendanceDailyHours[];
-  auditTrail: AttendanceAuditEntry[];
-}
-
-// 7. LaborAllocation (one record per project, worker, and work date)
-// Invariant for each project, worker, and work date:
-// sum(attendance.dailyHours[workDate].approvedHours) === sum(allocations.hours) + unallocatedHours
-export interface LaborAllocationSnapshot {
-  allocations: Array<{
-    workPackageId: string;
-    hours: number;
-  }>;
-  unallocatedHours: number;
-}
-
-export interface LaborAllocationAuditEntry {
-  byAllocatorId: string;            // Assigned supervisor for workers; admin for the supervisor
-  at: Date;
-  reason: string;
-  previous: LaborAllocationSnapshot;
-  updated: LaborAllocationSnapshot;
+  shiftStartedAt: Date;
 }
 
 export interface LaborCostSnapshot {
@@ -231,6 +176,23 @@ export interface LaborCostSnapshot {
     costUsd: number;
   }>;
   unallocatedCostUsd: number;
+}
+
+export interface AttendanceLaborRateCorrection {
+  shiftId: string;
+  previous: {
+    workerType: WorkerType;
+    rateUsd: number;
+    rateEffectiveAt: Date;
+  };
+  updated: {
+    workerType: WorkerType;
+    rateUsd: number;
+    rateEffectiveAt: Date;
+  };
+  byAdminId: string;
+  at: Date;
+  reason: string;
 }
 
 export interface LaborCostConsolidation {
@@ -245,20 +207,63 @@ export interface LaborCostConsolidation {
   }>;
 }
 
-export interface LaborAllocation {
+export interface AttendanceRecord {
   _id: string;
   projectId: string;
   workerId: string;
-  workDate: string;                  // YYYY-MM-DD
-  allocations: Array<{
-    workPackageId: string;
-    hours: number;
+  workDate: string;                  // YYYY-MM-DD; one daily aggregate
+  checkIn?: Date;
+  checkOut?: Date;
+  reviewStatus?: AttendanceReviewStatus;
+  approvedHours: number;             // Milliseconds
+  approvedBy: string;                // Clerk user ID
+  approvedAt?: Date;
+  allocatedPackageHours: PackageAllocation[];
+  shiftLaborAttributions: ShiftLaborAttribution[];
+  unallocatedHours: number;          // Milliseconds
+  rawPunchPreserved: boolean;
+  gpsFlags?: Array<{
+    lowAccuracy: boolean;
+    outsidePerimeter: boolean;
+    lat: number;
+    lng: number;
+    accuracyMeters: number;
+    deviceCapturedAt: Date;
   }>;
-  unallocatedHours: number;          // Included in total cost, excluded from package productivity
-  allocatedById: string;            // Assigned supervisor for workers; admin for the supervisor
+  attendanceAuditTrail: AttendanceAuditEntry[];
+  laborCostConsolidation?: LaborCostConsolidation;
+  laborRateCorrections: AttendanceLaborRateCorrection[];
   updatedAt: Date;
-  auditTrail: LaborAllocationAuditEntry[];
-  costConsolidation?: LaborCostConsolidation;
+}
+
+// Planned Field punch data; these interval objects are not persisted by the current schema.
+export interface RawPunch {
+  capturedAt: Date;
+  serverReceivedAt: Date;
+  gps: GpsTelemetry;
+  geofenceStatus: GeofenceStatus;
+  geofenceFlags: GeofenceFlag[];
+  matchedZoneId?: string;
+  workerNote?: string;
+}
+
+export interface AttendanceDailyHours {
+  workDate: string;
+  status: "pending" | "approved" | "flagged" | "rejected";
+  approvedHours: number;
+}
+
+export interface ClockReviewSignal {
+  kind: "CLOCK_OFFSET" | "FUTURE_PUNCH" | "CHECKOUT_BEFORE_CHECKIN";
+  detectedAt: Date;
+  offsetRangeMs?: { min: number; max: number };
+}
+
+export interface ClockReviewEntry {
+  outcome: "pending" | "approved" | "adjusted";
+  byReviewerId: string;
+  at: Date;
+  reason: string;
 }
 
 // 8. ProductionReport (Field Output + Geographic Evidence)
@@ -435,67 +440,70 @@ case pending if its work date or hours cannot be determined from the evidence.
 
 ## Daily hours reconciliation
 
-The isolated daily balance planner calculates proposed changes and audit data
-in exact milliseconds. It does not authorize reviewers, save records, or provide
-atomic transactions; the attendance workflow and persistence are not yet wired.
+### Current implementation
 
-Each attendance record represents one check-in/check-out interval. Split an
-interval at each midnight in the project's time zone into daily portions,
-without changing the original punches or GPS telemetry. Calculate each portion
-from actual elapsed time between instants, including daylight-saving
-transitions. For example, a 22:00 to 02:00 interval with no clock change has
-two hours on each local date. The authorized reviewer reviews and approves hours for
-each date; the raw split is not an approval.
+The current schema stores one `AttendanceRecord` per project, worker, and work
+date, enforced by a unique compound index. It does not use a standalone
+`LaborAllocation` collection. `approvedHours`, each
+`allocatedPackageHours[].durationMs`, and `unallocatedHours` are integer
+milliseconds, and each daily record must satisfy:
+
+```text
+approvedHours === sum(allocatedPackageHours[].durationMs) + unallocatedHours
+```
+
+`changeDailyAttendance` uses the daily balance planner inside the MongoDB
+transaction runner. Project-scoped supervisor routes verify role and assignment,
+exclude the supervisor's own attendance, validate allocation package ownership,
+and reject stale updates using `expectedUpdatedAt`. Each approval, adjustment,
+allocation, or rejection requires a reason and appends an audit entry containing
+the authenticated Clerk ID, MongoDB profile ID, timestamp, reason, and complete
+previous/updated daily balance. Changes that affect a confirmed labor-cost
+consolidation mark it `needs_review` in the same transaction.
+
+The assigned supervisor may review and allocate workers' hours; an admin reviews
+the supervisor's own attendance. The supervisor cannot review or allocate their
+own hours. The daily workspace and reconciliation summary exclude the
+supervisor's own record.
+
+The current schema has optional `checkIn` and `checkOut` timestamps and stored
+GPS flag entries, but it does not yet persist separate immutable `RawPunch`
+objects or split punch intervals into daily portions. The `rawPunchPreserved`
+flag is not a substitute for that missing punch history.
+
+### Planned interval punch workflow (not yet implemented)
+
+When raw punch persistence is implemented, each punch will retain its device
+capture time, server receipt time, GPS telemetry, geofence result, and optional
+worker note. Split an interval at each midnight in the project's time zone
+without changing the original punches or GPS. Calculate each portion from
+actual elapsed time between instants, including daylight-saving transitions.
+For example, a 22:00 to 02:00 interval with no clock change has two hours on
+each local date. A raw split is not an approval.
 
 Preserve actual elapsed time at the precision of the recorded timestamps and
 express it in minutes, including fractional minutes when needed. For example,
 four hours, seven minutes, and thirty seconds is 247.5 minutes. Do not
 automatically round time to 15-minute blocks or discard smaller fractions.
-The authorized reviewer may adjust approved hours with a reason; retain the raw times
-and audit the adjustment. Use exact duration arithmetic for reconciliation so
-representation or display precision does not add or remove time.
+Use exact duration arithmetic so display precision does not add or remove time.
+Clock discrepancies and unresolved time zones are review signals, not evidence
+of fraud or grounds to block a punch.
 
-For each project, worker, and work date, the daily approved total is the sum
-of the approved hours in the corresponding daily portions across attendance
-records. A portion contributes zero until approved. For example, intervals from
-08:00 to 12:00 and 13:00 to 17:00 can be recorded separately; if the supervisor
-approves four hours for each, the daily approved total is eight hours.
+Once interval punches are wired to persistence, the daily approved total must
+equal the sum of approved portions for that project, worker, and work date. A
+portion contributes zero until approved. Regardless of punch storage, approval
+must precede allocation; unassigned approved hours remain unallocated, and
+allocations must never exceed the daily approved total. Unallocated hours count
+toward total labor cost, not work-package productivity.
 
-Use one `LaborAllocation` record per project, worker, and work date, enforced
-by a unique compound index on those fields. Its embedded list contains the
-work-package allocations for that day. When hours are approved for a day
-without a record, create it in the same atomic operation with those hours
-unallocated. Subsequent approvals and allocation changes update that record
-and preserve its audit history.
-
-The assigned supervisor approves and allocates workers' hours. An admin approves
-and allocates the assigned supervisor's own hours; the supervisor cannot review
-or allocate their own attendance. The same role rule applies to clock and GPS
-attendance review. A supervisor recording hours has a `workerType` and uses the
-same rate history, immutable punches, GPS, reconciliation, and audit rules as
-other personnel. `workerId` may therefore identify the assigned supervisor,
-without granting them the `worker` role or adding them to `assignedWorkerIds`.
-Authorize these operations using the authenticated Clerk user ID, the
-current MongoDB `UserProfile.role`, and the project's company and assignment
-checks.
-
-The authorized reviewer approves hours before allocating them to work packages.
-Unassigned approved hours automatically remain unallocated. Allocations must
-never exceed the daily approved total, and unallocated hours count toward total
-labor cost, not work-package productivity.
-
-- If approved hours increase, the increase is unallocated until the supervisor
-  assigns it.
-- If approved hours decrease, unallocated hours decrease accordingly. If the new
-  approved total is below the hours already allocated, the authorized reviewer must
-  correct allocations in the same operation; the system must not automatically
-  reduce package allocations.
-- Save approval and allocation changes, including their audit entries, atomically
-  so the balance cannot be persisted in an inconsistent state. When an operation
-  changes multiple daily portions, reconcile all affected daily balances in
-  the same transaction. Record the responsible supervisor or admin, date and time, work
-  date, and reason for each change. Preserve the original raw punches and GPS
-  telemetry.
+- If approved hours increase, the increase is unallocated until assigned.
+- If approved hours decrease, unallocated hours decrease accordingly. If the
+  new approved total is below the hours already allocated, allocation
+  corrections must be included in the same approval operation; the system must
+  not automatically reduce package allocations.
+- Persist approval and allocation changes, including their audit entries,
+  atomically. Preserve original raw punches and GPS telemetry once punch
+  persistence is implemented.
 
 ## Historical costs
 

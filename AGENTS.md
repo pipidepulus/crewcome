@@ -33,7 +33,7 @@
 | File | Contents |
 |---|---|
 | `docs/architecture.md`, `docs/architecture.mmd`, `docs/archetecture1.mmd`, `docs/architecture2.mmd`, `docs/architecture3.mmd` | System Mermaid diagrams, Render/Clerk/MongoDB setup, strict 3-role hierarchy, mobile PWA field behavior |
-| `docs/data-models.md` | TypeScript/Mongoose + Zod schemas (`Project`, `WorkPackage`, `AttendanceRecord`, `LaborAllocation`, `ProductionReport`, `MaterialQuote`, etc.) |
+| `docs/data-models.md` | TypeScript/Mongoose + Zod schemas (`Project`, `WorkPackage`, daily `AttendanceRecord`, `ProductionReport`, `MaterialQuote`, etc.) |
 | `docs/entity-relationships.md`, `docs/entity-relationships.mmd` | Logical entity relationships and embedded data; standalone Mermaid diagram |
 | `docs/ui-spec.md` | Route-by-route UI definitions for Desktop Admin CRM (`/admin`), Supervisor (`/supervisor`), Worker PWA (`/field`), and In-App Manual (`/manual`) |
 | `docs/ai-and-suppliers.md` | Code-first Responses API agents, `gpt-6-luna` configuration, and USA-only material pricing connectors |
@@ -45,15 +45,15 @@
 
 1. **Strict Role Separation**:
    - `admin` (Office Desktop `/admin`): Multi-project management, map geofence drawing, assigning **exactly one `supervisorId` per project**, assigning workers, setting USD labor rates, approving and allocating the supervisor's own hours, cross-project reporting/exports, and **US material quoting**.
-   - `supervisor` (Field `/supervisor`): Scoped strictly to assigned project(s) (`project.supervisorId === user._id`). **Field-only duties**: record own punches, approve/adjust worker punches, allocate worker daily labor hours, validate production & GPS flags. The supervisor cannot approve or allocate their own hours. Zero admin, zero rate editing, zero material quoting.
+   - `supervisor` (Field `/supervisor`): Scoped strictly to assigned project(s) (`project.supervisorId === currentUserProfile._id`). **Field-only duties**: record own punches, approve/adjust worker daily attendance, allocate worker daily labor hours, validate production & GPS flags. Attendance punch capture and immutable interval-punch persistence are not implemented yet; the current workspace supports worker daily-record review and allocation and excludes the supervisor's own attendance. When self-punch capture is implemented, an admin must review and allocate the supervisor's hours. The supervisor cannot approve or allocate their own hours. Zero admin, zero rate editing, zero material quoting.
    - `worker` (Mobile PWA `/field`): Assigned project only; submits attendance punches and production reports.
 2. **Authorization**: Enforce Clerk `auth()`, current user role from MongoDB `UserProfile`, and applicable project assignment inside **every user-facing** Route Handler and Server Action (never rely solely on `proxy.ts`). Clerk is the source of truth for identity; MongoDB `UserProfile` is the source of truth for role. Query both directly. Deny access and surface an error if the current session or role cannot be verified.
 3. **Geolocation & Audit**:
    - On-demand GPS capture on submit only (no continuous background tracking).
-   - Never delete or overwrite raw worker punches or raw GPS telemetry (`lat`, `lng`, `accuracyMeters`, `deviceCapturedAt`).
+   - Never delete or overwrite raw worker punches or raw GPS telemetry (`lat`, `lng`, `accuracyMeters`, `deviceCapturedAt`). Immutable punch capture and persistence are pending; the current daily attendance records do not yet contain raw interval-punch objects.
    - Do not hard-block low-accuracy (`> 50m`) or outside-perimeter submissions; flag each applicable condition for review, including when both occur. The assigned supervisor reviews worker submissions; an admin reviews the supervisor's own attendance. Geofence presence is complementary evidence, not proof of work completed.
 4. **Reconciliation & Units**:
-   - For every project, worker, and date: `sum(attendance.dailyHours[workDate].approvedHours) === sum(allocatedPackageHours) + unallocatedHours`.
+   - For each current daily attendance record: `approvedHours === sum(allocatedPackageHours[].durationMs) + unallocatedHours`, using exact integer milliseconds. There is one record per project, worker, and work date; raw interval splitting at local midnight is not yet implemented.
    - Unallocated hours count toward total labor cost (USD), **not** toward work-package productivity.
    - Never combine unlike package units (`CY`, `SF`, `ST`, `LF`, `EA`) into an unweighted overall progress percentage.
 5. **Material Price-Research Boundary**:

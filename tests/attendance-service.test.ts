@@ -1,97 +1,358 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
-  approveAndAllocateAttendance,
-  type ApproveAttendanceInput,
+  changeDailyAttendance,
+  type AttendanceDataAccess,
   type AtomicTransactionRunner,
+  type DailyAttendanceMutationInput,
+  type DailyAttendanceRecord,
+  type SaveAttendanceRecordInput,
 } from "../src/services/attendance-service";
 
+const hour = 3_600_000;
+const projectId = "project-1";
+const companyId = "company-1";
+const recordId = "attendance-1";
+const workerProfileId = "worker-profile-1";
+const supervisorProfileId = "supervisor-profile-1";
+const supervisorClerkId = "clerk-supervisor-1";
+const workPackageId = "work-package-1";
+const updatedAt = new Date("2026-11-05T18:00:00.000Z");
+
 function makeRunner(): AtomicTransactionRunner {
-  return async <T>(fn: () => Promise<T>) => {
-    return fn();
+  return async <T>(fn: () => Promise<T>) => fn();
+}
+
+function makeRecord(
+  overrides: Partial<DailyAttendanceRecord> = {},
+): DailyAttendanceRecord {
+  return {
+    recordId,
+    projectId,
+    workerId: workerProfileId,
+    workDate: "2026-11-05",
+    approvedHours: 0,
+    allocatedPackageHours: [],
+    unallocatedHours: 0,
+    reviewStatus: "pending",
+    updatedAt,
+    attendanceAuditTrail: [],
+    hasLaborCostConsolidation: false,
+    ...overrides,
   };
 }
 
 function makeServices(overrides: {
-  existingRecord?: { approvedHours: number; allocations: Array<{ workPackageId: string; durationMs: number }>; unallocatedHours: number } | null;
-  supervisorId: string;
-  saveCalls?: Array<unknown>;
-} = { existingRecord: null, supervisorId: "supervisor-default", saveCalls: [] }) {
-  const existingRecord = overrides.existingRecord ?? null;
-  const saveCalls: Array<unknown> = overrides.saveCalls ?? [];
+  record?: DailyAttendanceRecord | null;
+  project?: { companyId: string; supervisorId: string } | null;
+  packageIds?: string[];
+} = {}) {
+  const record =
+    overrides.record === undefined ? makeRecord() : overrides.record;
+  const project =
+    overrides.project === undefined
+      ? { companyId, supervisorId: supervisorProfileId }
+      : overrides.project;
+  const packageIds = overrides.packageIds ?? [workPackageId, "work-package-2"];
+  const saveCalls: SaveAttendanceRecordInput[] = [];
+
+  const dataAccess: AttendanceDataAccess = {
+    getAttendanceRecord: vi.fn(async () => record),
+    getProject: vi.fn(async () => project),
+    hasProjectWorkPackages: vi.fn(async (_id: string, ids: string[]) =>
+      ids.every((id) => packageIds.includes(id)),
+    ),
+    saveAttendanceRecord: vi.fn(async (change) => {
+      saveCalls.push(change);
+      if (!record) return null;
+      return {
+        ...record,
+        approvedHours: change.approvedHours,
+        approvedBy: change.approvedBy ?? record.approvedBy,
+        approvedAt: change.approvedAt ?? record.approvedAt,
+        allocatedPackageHours: change.allocatedPackageHours,
+        unallocatedHours: change.unallocatedHours,
+        reviewStatus: change.reviewStatus,
+        attendanceAuditTrail: [
+          ...(record.attendanceAuditTrail ?? []),
+          change.auditEntry,
+        ],
+        updatedAt: new Date("2026-11-05T18:01:00.000Z"),
+      };
+    }),
+  };
+
+  return { dataAccess, saveCalls };
+}
+
+function makeInput(
+  change: DailyAttendanceMutationInput["change"] = {
+    kind: "approval",
+    approvedHours: 8 * hour,
+  },
+): DailyAttendanceMutationInput {
   return {
-    getAttendanceRecord: async () => existingRecord,
-    saveAttendanceRecord: async (record: unknown) => {
-      saveCalls.push(record);
-    },
-    getProjectSupervisorId: async () => overrides.supervisorId,
+    projectId,
+    companyId,
+    attendanceRecordId: recordId,
+    actorId: supervisorClerkId,
+    actorProfileId: supervisorProfileId,
+    approverRole: "supervisor",
+    expectedUpdatedAt: updatedAt,
+    reason: "Verified against the site log",
+    change,
   };
 }
 
-test("approveAndAllocateAttendance rejects when approver is the worker's own supervisor and approves their own hours", async () => {
-  const workerId = "worker-1";
-  const supervisorId = "supervisor-1";
-  const input: ApproveAttendanceInput = {
-    projectId: "project-1",
-    workerId,
-    workDate: "2026-11-05",
-    approvedBy: workerId, // same as worker: self-approval not allowed
-    approverRole: "supervisor",
-    approvedHours: 8 * 3_600_000,
-    allocatedPackageHours: [{ workPackageId: "slab", durationMs: 8 * 3_600_000 }],
-  };
-  const result = await approveAndAllocateAttendance(
-    input,
+test("prevents a supervisor from reviewing their own record by profile identity", async () => {
+  const { dataAccess, saveCalls } = makeServices({
+    record: makeRecord({ workerId: supervisorProfileId }),
+  });
+
+  const result = await changeDailyAttendance(
+    makeInput(),
     makeRunner(),
-    makeServices({ supervisorId })
+    dataAccess,
   );
-  expect(result.success).toBe(false);
-  expect(result.reason).toMatch(/own/);
+
+  expect(result).toMatchObject({
+    success: false,
+    code: "forbidden",
+  });
+  expect(saveCalls).toHaveLength(0);
 });
 
-test("approveAndAllocateAttendance allows supervisor to approve a different worker's hours", async () => {
-  const workerId = "worker-1";
-  const supervisorId = "supervisor-1";
-  const input: ApproveAttendanceInput = {
-    projectId: "project-1",
-    workerId,
-    workDate: "2026-11-05",
-    approvedBy: supervisorId, // different from worker: allowed
-    approverRole: "supervisor",
-    approvedHours: 8 * 3_600_000,
-    allocatedPackageHours: [{ workPackageId: "slab", durationMs: 8 * 3_600_000 }],
-  };
-  const saveCalls: Array<unknown> = [];
-  const result = await approveAndAllocateAttendance(
-    input,
+test("requires the supervisor profile to remain assigned to the project", async () => {
+  const { dataAccess, saveCalls } = makeServices({
+    project: { companyId, supervisorId: "another-supervisor-profile" },
+  });
+
+  const result = await changeDailyAttendance(
+    makeInput(),
     makeRunner(),
-    makeServices({ supervisorId, saveCalls })
+    dataAccess,
   );
-  expect(result.success).toBe(true);
-  expect(saveCalls).toHaveLength(1);
+
+  expect(result).toMatchObject({
+    success: false,
+    code: "forbidden",
+  });
+  expect(saveCalls).toHaveLength(0);
 });
 
-test("approveAndAllocateAttendance preserves reconciliation invariant approved === allocated + unallocated", async () => {
-  const workerId = "worker-1";
-  const supervisorId = "supervisor-1";
-  const input: ApproveAttendanceInput = {
-    projectId: "project-1",
-    workerId,
-    workDate: "2026-11-05",
-    approvedBy: supervisorId,
-    approverRole: "supervisor",
-    approvedHours: 10 * 3_600_000,
-    allocatedPackageHours: [
-      { workPackageId: "slab", durationMs: 6 * 3_600_000 },
-      { workPackageId: "steel", durationMs: 2 * 3_600_000 },
-    ],
-  };
-  const saveCalls: Array<unknown> = [];
-  const result = await approveAndAllocateAttendance(
-    input,
+test("persists approval actor, reason, and complete previous and updated balances", async () => {
+  const { dataAccess, saveCalls } = makeServices();
+
+  const result = await changeDailyAttendance(
+    makeInput(),
     makeRunner(),
-    makeServices({ supervisorId, saveCalls })
+    dataAccess,
   );
+
   expect(result.success).toBe(true);
-  const saved = saveCalls[0] as { unallocatedHours: number };
-  expect(saved.unallocatedHours).toBe(2 * 3_600_000); // 10h - 6h - 2h = 2h unallocated (in ms)
+  expect(saveCalls[0]).toMatchObject({
+    approvedHours: 8 * hour,
+    approvedBy: supervisorClerkId,
+    reviewStatus: "approved",
+    auditEntry: {
+      action: "approved",
+      actorId: supervisorClerkId,
+      actorProfileId: supervisorProfileId,
+      at: expect.any(Date),
+      reason: "Verified against the site log",
+      previous: {
+        reviewStatus: "pending",
+        approvedHours: 0,
+        allocatedPackageHours: [],
+        unallocatedHours: 0,
+      },
+      updated: {
+        reviewStatus: "approved",
+        approvedHours: 8 * hour,
+        allocatedPackageHours: [],
+        unallocatedHours: 8 * hour,
+      },
+    },
+  });
+});
+
+test("requires allocation corrections in the same operation before reducing below allocated time", async () => {
+  const { dataAccess, saveCalls } = makeServices({
+    record: makeRecord({
+      approvedHours: 8 * hour,
+      allocatedPackageHours: [
+        { workPackageId, durationMs: 7 * hour },
+      ],
+      unallocatedHours: hour,
+      reviewStatus: "approved",
+    }),
+  });
+
+  const result = await changeDailyAttendance(
+    makeInput({ kind: "approval", approvedHours: 6 * hour }),
+    makeRunner(),
+    dataAccess,
+  );
+
+  expect(result).toMatchObject({
+    success: false,
+    code: "invalid",
+  });
+  expect(saveCalls).toHaveLength(0);
+});
+
+test("persists explicit allocation corrections and the reconciled balance", async () => {
+  const { dataAccess, saveCalls } = makeServices({
+    record: makeRecord({
+      approvedHours: 8 * hour,
+      allocatedPackageHours: [
+        { workPackageId, durationMs: 7 * hour },
+      ],
+      unallocatedHours: hour,
+      reviewStatus: "approved",
+    }),
+  });
+
+  const result = await changeDailyAttendance(
+    makeInput({
+      kind: "approval",
+      approvedHours: 6 * hour,
+      allocations: [{ workPackageId, durationMs: 5 * hour }],
+    }),
+    makeRunner(),
+    dataAccess,
+  );
+
+  expect(result.success).toBe(true);
+  expect(saveCalls[0]).toMatchObject({
+    approvedHours: 6 * hour,
+    allocatedPackageHours: [{ workPackageId, durationMs: 5 * hour }],
+    unallocatedHours: hour,
+    auditEntry: {
+      action: "adjusted",
+      reason: "Verified against the site log",
+      previous: {
+        approvedHours: 8 * hour,
+        allocatedPackageHours: [{ workPackageId, durationMs: 7 * hour }],
+        unallocatedHours: hour,
+      },
+      updated: {
+        approvedHours: 6 * hour,
+        allocatedPackageHours: [{ workPackageId, durationMs: 5 * hour }],
+        unallocatedHours: hour,
+      },
+    },
+  });
+});
+
+test("records allocation history without changing approval attribution", async () => {
+  const { dataAccess, saveCalls } = makeServices({
+    record: makeRecord({
+      approvedHours: 8 * hour,
+      allocatedPackageHours: [
+        { workPackageId, durationMs: 6 * hour },
+      ],
+      unallocatedHours: 2 * hour,
+      reviewStatus: "approved",
+    }),
+  });
+
+  const result = await changeDailyAttendance(
+    makeInput({
+      kind: "allocation",
+      allocations: [
+        { workPackageId, durationMs: 4 * hour },
+        { workPackageId: "work-package-2", durationMs: 2 * hour },
+      ],
+    }),
+    makeRunner(),
+    dataAccess,
+  );
+
+  expect(result.success).toBe(true);
+  expect(saveCalls[0]).not.toHaveProperty("approvedBy");
+  expect(saveCalls[0]).not.toHaveProperty("approvedAt");
+  expect(saveCalls[0]).toMatchObject({
+    approvedHours: 8 * hour,
+    unallocatedHours: 2 * hour,
+    auditEntry: {
+      action: "allocated",
+      actorId: supervisorClerkId,
+      reason: "Verified against the site log",
+      previous: {
+        approvedHours: 8 * hour,
+        allocatedPackageHours: [{ workPackageId, durationMs: 6 * hour }],
+        unallocatedHours: 2 * hour,
+      },
+      updated: {
+        approvedHours: 8 * hour,
+        allocatedPackageHours: [
+          { workPackageId, durationMs: 4 * hour },
+          { workPackageId: "work-package-2", durationMs: 2 * hour },
+        ],
+        unallocatedHours: 2 * hour,
+      },
+    },
+  });
+});
+
+test("rejects a stale attendance version without saving", async () => {
+  const { dataAccess, saveCalls } = makeServices();
+
+  const result = await changeDailyAttendance(
+    { ...makeInput(), expectedUpdatedAt: new Date(updatedAt.getTime() - 1) },
+    makeRunner(),
+    dataAccess,
+  );
+
+  expect(result).toMatchObject({
+    success: false,
+    code: "conflict",
+  });
+  expect(saveCalls).toHaveLength(0);
+});
+
+test("persists rejection as a reasoned audit state transition", async () => {
+  const { dataAccess, saveCalls } = makeServices();
+
+  const result = await changeDailyAttendance(
+    makeInput({ kind: "rejection" }),
+    makeRunner(),
+    dataAccess,
+  );
+
+  expect(result.success).toBe(true);
+  expect(saveCalls[0]).toMatchObject({
+    reviewStatus: "rejected",
+    auditEntry: {
+      action: "rejected",
+      actorId: supervisorClerkId,
+      actorProfileId: supervisorProfileId,
+      reason: "Verified against the site log",
+      previous: { reviewStatus: "pending" },
+      updated: { reviewStatus: "rejected" },
+    },
+  });
+});
+
+test("marks an existing labor-cost consolidation for review atomically", async () => {
+  const { dataAccess, saveCalls } = makeServices({
+    record: makeRecord({
+      approvedHours: 8 * hour,
+      allocatedPackageHours: [{ workPackageId, durationMs: 8 * hour }],
+      reviewStatus: "approved",
+      hasLaborCostConsolidation: true,
+    }),
+  });
+
+  const result = await changeDailyAttendance(
+    makeInput({
+      kind: "allocation",
+      allocations: [{ workPackageId, durationMs: 7 * hour }],
+    }),
+    makeRunner(),
+    dataAccess,
+  );
+
+  expect(result.success).toBe(true);
+  expect(saveCalls[0].invalidateLaborCostConsolidation).toBe(true);
 });

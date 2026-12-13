@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { z } from "zod";
 import connectMongo from "../../../../../../../../lib/connect-mongodb";
+import { nextAttendanceUpdatedAt } from "../../../../../../../../lib/attendance-version";
 import { AttendanceRecord } from "../../../../../../../../lib/models/attendance-record";
 import { WorkPackage } from "../../../../../../../../lib/models/work-package";
 import { priceResearchApiError } from "../../../../../../../../lib/price-research-api";
@@ -226,8 +227,13 @@ export async function PATCH(
             projectId: access.projectId,
             updatedAt: existing.updatedAt,
           },
-          { $set: { laborCostConsolidation } },
-          { new: true, runValidators: true, session },
+          {
+            $set: {
+              laborCostConsolidation,
+              updatedAt: nextAttendanceUpdatedAt(existing.updatedAt),
+            },
+          },
+          { new: true, runValidators: true, session, timestamps: false },
         ).lean();
         if (!updatedRecord) {
           return errorResult(

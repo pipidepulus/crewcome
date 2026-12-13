@@ -10,12 +10,35 @@ export interface ShiftLaborAttribution {
   shiftStartedAt: Date;
 }
 
+export type AttendanceReviewStatus = "pending" | "approved" | "rejected";
+
+export interface AttendanceAuditSnapshot {
+  reviewStatus: AttendanceReviewStatus;
+  approvedHours: number;
+  allocatedPackageHours: Array<{
+    workPackageId: string;
+    durationMs: number;
+  }>;
+  unallocatedHours: number;
+}
+
+export interface AttendanceAuditEntry {
+  action: "approved" | "adjusted" | "allocated" | "rejected";
+  actorId: string;
+  actorProfileId: string;
+  at: Date;
+  reason: string;
+  previous: AttendanceAuditSnapshot;
+  updated: AttendanceAuditSnapshot;
+}
+
 export interface AttendanceRecordDocument extends Document {
   projectId: string;
   workerId: string;
   workDate: string; // ISO date string YYYY-MM-DD
   checkIn?: Date;
   checkOut?: Date;
+  reviewStatus?: AttendanceReviewStatus;
   approvedHours: number; // milliseconds, approved by supervisor/admin
   approvedBy: string; // clerk user id of the approver
   approvedAt?: Date;
@@ -25,6 +48,7 @@ export interface AttendanceRecordDocument extends Document {
   }>;
   shiftLaborAttributions: ShiftLaborAttribution[];
   unallocatedHours: number; // milliseconds
+  attendanceAuditTrail?: AttendanceAuditEntry[];
   rawPunchPreserved: boolean; // true if raw punch/telemetry was not overwritten
   gpsFlags?: Array<{
     lowAccuracy: boolean;
@@ -84,6 +108,11 @@ const attendanceRecordSchema = new Schema<AttendanceRecordDocument>(
     workDate: { type: String, required: true, index: true },
     checkIn: { type: Date },
     checkOut: { type: Date },
+    reviewStatus: {
+      type: String,
+      enum: ["pending", "approved", "rejected"],
+      default: "pending",
+    },
     approvedHours: { type: Number, required: true, default: 0 },
     approvedBy: { type: String, required: true },
     approvedAt: { type: Date },
@@ -93,6 +122,55 @@ const attendanceRecordSchema = new Schema<AttendanceRecordDocument>(
         durationMs: { type: Number, required: true },
       },
     ],
+    attendanceAuditTrail: {
+      type: [
+        new Schema<AttendanceAuditEntry>(
+          {
+            action: {
+              type: String,
+              required: true,
+              enum: ["approved", "adjusted", "allocated", "rejected"],
+            },
+            actorId: { type: String, required: true },
+            actorProfileId: { type: String, required: true },
+            at: { type: Date, required: true },
+            reason: { type: String, required: true },
+            previous: {
+              reviewStatus: {
+                type: String,
+                required: true,
+                enum: ["pending", "approved", "rejected"],
+              },
+              approvedHours: { type: Number, required: true, min: 0 },
+              allocatedPackageHours: [
+                {
+                  workPackageId: { type: String, required: true },
+                  durationMs: { type: Number, required: true, min: 0 },
+                },
+              ],
+              unallocatedHours: { type: Number, required: true, min: 0 },
+            },
+            updated: {
+              reviewStatus: {
+                type: String,
+                required: true,
+                enum: ["pending", "approved", "rejected"],
+              },
+              approvedHours: { type: Number, required: true, min: 0 },
+              allocatedPackageHours: [
+                {
+                  workPackageId: { type: String, required: true },
+                  durationMs: { type: Number, required: true, min: 0 },
+                },
+              ],
+              unallocatedHours: { type: Number, required: true, min: 0 },
+            },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
     shiftLaborAttributions: {
       type: [
         new Schema<ShiftLaborAttribution>(

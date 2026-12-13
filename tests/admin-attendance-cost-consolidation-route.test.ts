@@ -155,6 +155,10 @@ describe("admin attendance cost consolidation route", () => {
       _id: { $in: [packageId] },
       projectId: "project_1",
     });
+    expect(update.$set.updatedAt.getTime()).toBeGreaterThan(
+      new Date(requestInput.expectedUpdatedAt).getTime(),
+    );
+    expect(options.timestamps).toBe(false);
     expect(options.session).toBeTruthy();
     expect(update.$set.laborCostConsolidation).toMatchObject({
       status: "confirmed",

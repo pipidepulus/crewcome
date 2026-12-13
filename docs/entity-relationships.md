@@ -34,11 +34,8 @@ No Clerk role-synchronization webhook is used.
 ```mermaid
 erDiagram
     Project ||..o{ AttendanceRecord : has
-    UserProfile ||..o{ AttendanceRecord : records_attendance
-    Project ||..o{ LaborAllocation : has
-    UserProfile ||..o{ LaborAllocation : receives_allocation
-    UserProfile ||..o{ LaborAllocation : allocates
-    LaborAllocation }o..o{ WorkPackage : allocates_hours_to
+    UserProfile ||..o{ AttendanceRecord : receives_attendance
+    AttendanceRecord }o..o{ WorkPackage : allocates_hours_to
     Project ||..o{ ProductionReport : has
     WorkPackage ||..o{ ProductionReport : measures
     UserProfile ||..o{ ProductionReport : submits
@@ -50,13 +47,14 @@ erDiagram
     Project }o..o{ ReportExportLog : included_in
 ```
 
-`LaborAllocation` references work packages through its embedded `allocations`
-array. `ReportExportLog` references projects through `projectIds`. A quote's
-`workPackageId` is optional; its `projectId` is required. The same user entity
-appears in different roles: for example, the worker receiving an allocation
-and the authorized supervisor or admin allocating it are separate references.
-The project's assigned supervisor can also be the person receiving an
-allocation, without being added to `assignedWorkerIds`.
+`AttendanceRecord` embeds its daily work-package allocations and audit history;
+there is no standalone `LaborAllocation` collection. `ReportExportLog`
+references projects through `projectIds`. A quote's `workPackageId` is
+optional; its `projectId` is required. The same user entity appears in
+different roles: the worker receiving an allocation and the authorized
+supervisor or admin allocating it are separate references. The project's
+assigned supervisor can also be the person receiving an allocation, without
+being added to `assignedWorkerIds`.
 
 ## Embedded data and indirect links
 
@@ -65,10 +63,10 @@ specified model:
 
 - `Project`: geofence, subzones, and labor rates. A work package can refer to a
   subzone by `subZoneId`.
-- `AttendanceRecord`: raw check-in and optional check-out, their GPS telemetry,
-  daily hour portions, and audit entries. Audit entries reference the acting
-  supervisor for worker attendance or an admin for the supervisor's attendance.
-- `LaborAllocation`: work-package allocation entries.
+- `AttendanceRecord`: one daily attendance aggregate, embedded package
+  allocations, shift labor attribution, GPS flags, cost consolidation, and
+  approval/allocation audit entries. Its optional `checkIn`/`checkOut`
+  timestamps are not immutable per-punch telemetry records.
 - `ProductionReport`: GPS telemetry, optional AI assistance, and supervisor
   validation, which may reference the validating supervisor.
 - `MaterialQuote`: supplier sources and quote line items.
@@ -79,13 +77,11 @@ supervisor-validation data are embedded. The project-scoped API is
 `GET`/`POST /api/v1/projects/{id}/production-reports` with supervisor review at
 `PATCH /api/v1/projects/{id}/production-reports/{reportId}`.
 
-Multiple attendance records may contribute to a project, worker, and work date,
-and one attendance interval can contribute portions to multiple dates. Approved
-hours for each date are summed and reconciled with the single `LaborAllocation`
-record for that project, worker, and date. The allocation record contains the day's package
-entries and has a unique compound index on those three fields; neither interface
-contains a direct reference to the other. The daily sum must equal allocated
-hours plus unallocated hours. See
+The current model stores one `AttendanceRecord` per project, worker, and work
+date, enforced by a unique compound index. Its approved hours must equal the
+embedded package allocations plus unallocated hours; there is no separate
+allocation record. Raw interval punches and midnight splitting are not yet
+wired to persistence. See
 [daily hours reconciliation](data-models.md#daily-hours-reconciliation) for
 approval changes, allocation corrections, audit, and atomic updates.
 
