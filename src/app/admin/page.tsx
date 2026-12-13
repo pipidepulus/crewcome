@@ -1,29 +1,80 @@
+import { AdminDashboard, type AdminDashboardReport } from "../../components/admin/admin-dashboard";
 import { requireCompanyRole } from "../../lib/auth";
+import connectToDatabase from "../../lib/connect-mongodb";
+import { AttendanceRecord } from "../../lib/models/attendance-record";
+import { Project } from "../../lib/models/project";
+import { WorkPackage } from "../../lib/models/work-package";
+import { buildProjectCostReport } from "../../services/project-cost-report";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminPage() {
-  await requireCompanyRole(["admin"]);
-  return (
-    <main className="max-w-6xl mx-auto py-8 px-4 sm:px-6 lg:px-8">
-      <h1 className="text-2xl font-bold mb-6">Admin Workspace</h1>
-      <p className="text-slate-600 mb-6">
-        Multi-project management is being prepared. When configured, this page
-        will allow you to:
-      </p>
-      <ul className="list-disc pl-6 space-y-2 text-slate-600 mb-6">
-        <li>Create and manage company projects</li>
-        <li>Draw GeoJSON perimeters and sub-zones on MapLibre maps</li>
-        <li>Assign exactly one supervisor per project</li>
-        <li>Assign workers and set USD labor rates</li>
-        <li>Approve and allocate supervisor hours</li>
-        <li>Prepare non-binding US material quotes</li>
-        <li>Export cross-project reports</li>
-      </ul>
-      <p className="text-sm text-slate-500">
-        Live Clerk and MongoDB credentials are required before this workspace
-        can operate. Contact your system administrator.
-      </p>
-    </main>
-  );
+  const principal = await requireCompanyRole(["admin"]);
+  await connectToDatabase();
+
+  const projects = await Project.find({ companyId: principal.companyId })
+    .select(
+      "_id name code status timeZone isDemoSeed laborRatesUsd",
+    )
+    .lean();
+
+  if (projects.length === 0) {
+    return <AdminDashboard reports={[]} />;
+  }
+
+  const projectIds = projects.map(({ _id }) => _id);
+  const [workPackages, attendanceRecords] = await Promise.all([
+    WorkPackage.find({ projectId: { $in: projectIds } }).lean(),
+    AttendanceRecord.find({ projectId: { $in: projectIds } }).lean(),
+  ]);
+  const workPackagesByProject = new Map<
+    string,
+    (typeof workPackages)[number][]
+  >();
+  const attendanceByProject = new Map<
+    string,
+    (typeof attendanceRecords)[number][]
+  >();
+
+  for (const workPackage of workPackages) {
+    const projectPackages = workPackagesByProject.get(workPackage.projectId) ?? [];
+    projectPackages.push(workPackage);
+    workPackagesByProject.set(workPackage.projectId, projectPackages);
+  }
+  for (const record of attendanceRecords) {
+    const projectRecords = attendanceByProject.get(record.projectId) ?? [];
+    projectRecords.push(record);
+    attendanceByProject.set(record.projectId, projectRecords);
+  }
+
+  const now = new Date();
+  const reports: AdminDashboardReport[] = projects.map((project) => ({
+    ...buildProjectCostReport({
+      project: {
+        id: project._id,
+        name: project.name,
+        code: project.code,
+        status: project.status,
+        timeZone: project.timeZone,
+        laborRatesUsd: project.laborRatesUsd,
+      },
+      workPackages: (workPackagesByProject.get(project._id) ?? []).map(
+        ({ primaryWorkerType, targetHours }) => ({
+          primaryWorkerType,
+          targetLaborHours: targetHours,
+        }),
+      ),
+      attendanceRecords: (attendanceByProject.get(project._id) ?? []).map(
+        ({ workDate, approvedHours, shiftLaborAttributions }) => ({
+          workDate,
+          approvedHours,
+          shiftLaborAttributions,
+        }),
+      ),
+      now,
+    }),
+    isDemoSeed: project.isDemoSeed,
+  }));
+
+  return <AdminDashboard reports={reports} />;
 }
