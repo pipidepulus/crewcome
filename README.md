@@ -19,7 +19,7 @@ Anyone who self-registers automatically receives an `admin` role in the single o
 | Database & Spatial | MongoDB Atlas (Mongoose, GeoJSON fields, ACID transactions; no `2dsphere` indexes are currently defined) |
 | Maps & Geofencing | MapLibre GL JS + OpenFreeMap + GeoJSON + Turf.js |
 | AI & Models | OpenAI Responses API directly (`gpt-6-luna`, configured by `AI_MODEL`) |
-| US Material Price Research | Zinc, Cintra Supply, SSG MFG, and Omnicost MCP; internal non-binding snapshots |
+| US Material Price Research | SerpAPI Home Depot, Zinc, Cintra Supply, and SSG MFG; internal non-binding snapshots |
 | UI & Charts | Tailwind CSS, shadcn/ui, TanStack Table, Recharts |
 | Testing & Evals | Vitest, Playwright, Promptfoo |
 
