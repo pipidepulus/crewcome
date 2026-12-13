@@ -25,6 +25,10 @@ const priceContextAmountPattern = new RegExp(
   String.raw`\b(?:unit\s+)?(?:price|prices|pricing|costs?|rates?|priced)\b\s*(?:(?:is|are|was|were|of|at|around|approximately|about|roughly|nearly|only|just|listed|quoted|per\s+(?:unit|bag|piece|item|ton|sf|sq\s*ft|cy))\s*){0,2}[:=]?\s*[$€£]?\s*${numberToken}\b`,
   "i",
 );
+const perUnitAmountPattern = new RegExp(
+  String.raw`\b${numberToken}\s*(?:per\s+[a-z][a-z-]*|\/\s*[a-z][a-z-]*)\b`,
+  "i",
+);
 const relativePricePattern =
   /\b\d[\d,]*(?:\.\d+)?\s*%\s*(?:cheaper|lower|higher|discount|increase|decrease|more\s+expensive)\b/i;
 
@@ -33,6 +37,7 @@ function containsPriceClaim(text: string): boolean {
     markedPriceAmountPattern.test(text) ||
     spelledCurrencyAmountPattern.test(text) ||
     priceContextAmountPattern.test(text) ||
+    perUnitAmountPattern.test(text) ||
     relativePricePattern.test(text)
   );
 }

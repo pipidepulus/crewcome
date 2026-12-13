@@ -128,7 +128,10 @@ availability, and quotas can change and must be checked before live use.
 
 - The application obtains numeric prices directly from providers. The AI input
   excludes price values, and its strict output schema allows only a summary and
-  advisory flags. It cannot create, calculate, or change prices.
+  advisory flags. It cannot create, calculate, or change prices. Validation
+  rejects marked amounts, explicit price-context claims, relative price
+  comparisons, and unmarked per-unit amounts (such as `42 per bag`) in both
+  the summary and advisory flags before a result is returned.
 - The workspace displays provider unit prices and the admin-entered quantity
   and unit for context. It does not calculate extended prices or quote totals.
 - The research route creates a project-scoped draft. After review, the admin's

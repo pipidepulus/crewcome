@@ -104,6 +104,14 @@ test("rejects price claims in model-authored summaries and advisory flags", asyn
       advisoryFlags: [],
     },
     {
+      summary: "Concrete mix is listed at 42 per bag.",
+      advisoryFlags: [],
+    },
+    {
+      summary: "It comes to 42 per bag.",
+      advisoryFlags: [],
+    },
+    {
       summary: "One source returned item data.",
       advisoryFlags: ["The material costs forty-two dollars per bag."],
     },
