@@ -5,12 +5,12 @@
 ```mermaid
 flowchart TB
     subgraph Surfaces["User Surfaces"]
-        ADM["Office Admin — Desktop CRM (/admin)<br/>Multi-Project, Maps, Rates, Exports, US Material Quotes"]
+        ADM["Office Admin — Desktop CRM (/admin)<br/>Multi-Project, Maps, Rates, Exports, US Price Research"]
         SUP["Jobsite Supervisor — Field App (/supervisor)<br/>1 per Project: Punch Approvals, LH Allocation, Map Validation"]
         WRK["Field Worker — Mobile PWA (/field)<br/>Clock In/Out + Production + On-Demand GPS"]
     end
 
-    subgraph Vercel["Vercel Serverless (Next.js 16)"]
+    subgraph Render["Render Standard Node (Next.js 16)"]
         PX["proxy.ts (Clerk Auth & Role Routing)"]
         API["/api/v1/* Route Handlers"]
         GEO["Geo Service (Turf.js)"]
@@ -19,10 +19,10 @@ flowchart TB
     end
 
     subgraph Cloud["Managed Services"]
-        CLK["Clerk (Single Company Org + RBAC)"]
+        CLK["Clerk (Identity)"]
         MDB["MongoDB Atlas (2dsphere, ACID Tx, MaterialQuotes)"]
-        GW["Vercel AI Gateway (BYOK -> gpt-6-luna)"]
-        EXT["USA Suppliers<br/>(EstimationPro, SerpApi Home Depot, Zinc MCP)"]
+        OPENAI["OpenAI Responses API (gpt-6-luna)"]
+        EXT["Price Research MCPs<br/>(Zinc, Cintra Supply, SSG MFG, Omnicost)"]
     end
 
     ADM --> PX
@@ -34,7 +34,7 @@ flowchart TB
     API --> GEO
     API --> MDB
     API --> AGT
-    AGT --> GW
+    AGT --> OPENAI
     AGT --> US
     US --> EXT
 ```
@@ -118,7 +118,7 @@ fence, but neither is implemented. A deterministic model demonstrates that
 restoring an old database while application clients can reach it can reinstate
 an old fence and let an already-admitted request write. The restored database
 must remain isolated until a fresh fence is installed; how to enforce and verify
-that isolation on Atlas and Vercel remains unproven. The model assumes atomic
+that isolation on Atlas and Render remains unproven. The model assumes atomic
 fence-and-data transactions and does not verify real database or Clerk behavior.
 Each recovery also needs a never-reused generation, a trusted baseline, and
 reconciliation of a frozen journal. Writes submitted before freezing can still
@@ -218,8 +218,9 @@ seconds even if DNS is still pending; it does not cancel the driver's attempt.
 It blocks retries until that attempt settles and the client closes. A failed
 late cleanup is logged and blocks further attempts in that process. If the
 driver never settles, retries remain blocked until the process is restarted.
-Vercel `waitUntil` keeps cleanup running after a response only within the
-function's maximum duration; termination can still interrupt cleanup.
+Render's standard Node process does not guarantee unfinished cleanup will
+continue after a response or process termination. Do not rely on deferred
+cleanup for journal correctness.
 The Clerk proxy initializes authentication for application paths other than
 the public landing page and Next.js assets; it does not authorize requests.
 Every protected handler and action must still enforce membership, role, and
@@ -280,12 +281,12 @@ crewcome/
 │   │   └── api/
 │   │       └── v1/                  # Versioned REST Route Handlers (Zod + RBAC enforced)
 │   ├── agents/
-│   │   ├── client.ts                # Vercel AI Gateway BYOK client (/v1/responses)
+│   │   ├── client.ts                # Direct OpenAI Responses API client
 │   │   ├── prompts/                 # Versioned developer instructions (code-first)
 │   │   ├── tools/                   # Deterministic tools (MongoDB lookup, Turf geo, US supplier connectors)
 │   │   └── workflows/               # fieldTriageAgent, attendanceAuditorAgent, materialQuoteAgent, executiveExportAgent
 │   ├── integrations/
-│   │   └── us-suppliers/            # USA-only MaterialPricingProvider adapters (EstimationPro, SerpApi HomeDepot, Zinc MCP)
+│   │   └── us-suppliers/            # Allowlisted US price-research MCP adapters
 │   ├── lib/
 │   │   ├── mongodb.ts               # Singleton Mongoose connection + attachDatabasePool
 │   │   ├── auth.ts                  # Clerk auth() + strict role & single-supervisor project guards
@@ -309,8 +310,8 @@ when the application is created. Local development must preserve the same role,
 project-scope, and audit requirements as deployment; it must not bypass authorization.
 Use development credentials and non-production data for any required external services.
 
-The application foundation requires Node.js 22.13 or later in the 22.x line,
-or Node.js 24 or later, and npm. From the
+Use Node.js 22.13 or later in the 22.x line for local development; Render pins
+Node.js 22.23.5. From the
 repository root:
 
 ```bash
@@ -322,9 +323,10 @@ Open `http://localhost:3000`. To verify the local build, run
 `npm run build`, `npm run lint`, `npm run typecheck`, and `npm test`. The initial page is
 only the application foundation; the specified authentication and role-based
 workflows still need to be implemented.
-The MongoDB connection expects `MONGODB_URI`; it is not configured or tested
-against a live database yet. It reuses a Mongoose connection and attaches the
-MongoDB client to Vercel's pool management.
+MongoDB access uses standard process-level connections and driver-managed
+pooling. The raw repository and Mongoose model paths currently maintain separate
+connections for `MONGODB_URI`; account for both pools when sizing Atlas and
+Render instances. Live Atlas behavior has not been verified.
 GPS and service workers require a secure context. `localhost` is considered secure
 on the device accessing it; testing from a phone against a computer over the network
 requires a secure origin, such as HTTPS. See [MDN's secure context guidance](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Secure_Contexts).
@@ -381,18 +383,7 @@ Keep the embedded diagrams and their standalone counterparts synchronized.
 
 ## Environment Variables (`.env.example`)
 
-These are planned configuration keys, not evidence that `.env.example` already exists.
-
-```bash
-MONGODB_URI=mongodb+srv://...
-NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_...
-CLERK_SECRET_KEY=sk_test_...
-CLERK_ORGANIZATION_ID=org_...
-AI_GATEWAY_API_KEY=vck_...
-AI_PRIMARY_MODEL=openai/gpt-6-luna
-
-ESTIMATIONPRO_API_BASE=https://estimationpro.ai/api/v1
-SERPAPI_API_KEY=...
-ZINC_MCP_URL=https://mcp.zinc.com/mcp
-ZINC_API_KEY=...
-```
+The checked-in [`.env.example`](../.env.example) is the source of truth.
+Provider MCP endpoints are configured in their adapters. Omnicost uses
+`OMNICOST_API_KEY` for Bearer authentication; Zinc requires no key in the
+current read-only integration.

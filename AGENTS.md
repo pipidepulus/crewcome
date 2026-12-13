@@ -18,11 +18,11 @@
 |---|---|
 | Web & PWA | Next.js 16 (App Router, `proxy.ts`), React 19, TypeScript (strict) |
 | Hosting | Render (standard Node.js, Mongoose singleton pooling) |
-| Auth & RBAC | Clerk (`@clerk/nextjs` via Vercel Marketplace; identity only, roles stored in MongoDB `UserProfile`: `admin`, `supervisor`, `worker`) |
+| Auth & RBAC | Clerk (`@clerk/nextjs`; identity only, roles stored in MongoDB `UserProfile`: `admin`, `supervisor`, `worker`) |
 | Database & Spatial | MongoDB Atlas (Mongoose, GeoJSON + `2dsphere` indexes, ACID transactions) |
 | Maps & Geofencing | MapLibre GL JS + OpenFreeMap + GeoJSON + Turf.js |
-| AI Gateway & Models | OpenAI Responses API directly (`OPENAI_API_KEY`, model via `AI_MODEL` env var) |
-| US Material Pricing (Admin only) | EstimationPro Free API, SerpApi Home Depot US, Zinc Hosted MCP (Home Depot/Lowe's) |
+| AI & Models | OpenAI Responses API directly (`OPENAI_API_KEY`; `AI_MODEL`, default `gpt-6-luna`) |
+| US Material Price Research (Admin only) | Zinc, Cintra Supply, SSG MFG, and Omnicost MCP |
 | UI & Charts | Tailwind CSS, shadcn/ui, TanStack Table, Recharts |
 | Testing & Evals | Vitest, Playwright, Promptfoo |
 
@@ -32,7 +32,7 @@
 
 | File | Contents |
 |---|---|
-| `docs/architecture.md`, `docs/architecture.mmd`, `docs/archetecture1.mmd`, `docs/architecture2.mmd`, `docs/architecture3.mmd` | System Mermaid diagrams, Vercel/Clerk/MongoDB setup, strict 3-role hierarchy, mobile PWA field behavior |
+| `docs/architecture.md`, `docs/architecture.mmd`, `docs/archetecture1.mmd`, `docs/architecture2.mmd`, `docs/architecture3.mmd` | System Mermaid diagrams, Render/Clerk/MongoDB setup, strict 3-role hierarchy, mobile PWA field behavior |
 | `docs/data-models.md` | TypeScript/Mongoose + Zod schemas (`Project`, `WorkPackage`, `AttendanceRecord`, `LaborAllocation`, `ProductionReport`, `MaterialQuote`, etc.) |
 | `docs/entity-relationships.md`, `docs/entity-relationships.mmd` | Logical entity relationships and embedded data; standalone Mermaid diagram |
 | `docs/ui-spec.md` | Route-by-route UI definitions for Desktop Admin CRM (`/admin`), Supervisor (`/supervisor`), Worker PWA (`/field`), and In-App Manual (`/manual`) |
@@ -56,9 +56,10 @@
    - For every project, worker, and date: `sum(attendance.dailyHours[workDate].approvedHours) === sum(allocatedPackageHours) + unallocatedHours`.
    - Unallocated hours count toward total labor cost (USD), **not** toward work-package productivity.
    - Never combine unlike package units (`CY`, `SF`, `ST`, `LF`, `EA`) into an unweighted overall progress percentage.
-5. **Material Quoting Boundary**:
-   - **Do not** store a supplier material price catalog in MongoDB; persist **only `MaterialQuote`** documents (USA suppliers, USD, `isNonBinding: true`), including manual records of external purchases. Placing orders and inventory remain out of scope.
-6. **Human-in-the-Loop AI**: Agents propose structured drafts, advisory flags, and non-binding quotes only; they never auto-approve attendance, alter raw telemetry, mutate allocations, or place supplier orders.
+5. **Material Price-Research Boundary**:
+   - **Do not** store a supplier material price catalog in MongoDB; persist only project-scoped `MaterialQuote` price-research snapshots with provider-sourced USD prices and `isNonBinding: true`.
+   - Zinc and Omnicost searches are read-only. SSG estimates require a complete custom-part specification. Cintra RFQs require a separate, explicit admin confirmation and user-provided contact details. Never expose quote-acceptance, purchasing, or order tools, and never use Omnicost x402.
+6. **Human-in-the-Loop AI**: The AI may summarize provider results, but it cannot create, calculate, or change prices. Agents never auto-approve attendance, alter raw telemetry, mutate allocations, or place supplier orders.
 
 ---
 
@@ -79,3 +80,21 @@
 4. **Classify** — Small changes execute inline; substantial features create `odd/tasks/<feature-name>.md` (scope, checklist, acceptance criteria, evidence) first.
 5. **Implement** — Build in reviewable slices (~400 LOC) with tests and docs in sync.
 6. **Close** — Report verified test/eval outcomes, residual `Risk:`, and next steps.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

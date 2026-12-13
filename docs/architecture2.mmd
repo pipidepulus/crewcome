@@ -1,13 +1,15 @@
 flowchart LR
-    REQ["Office Admin Quote Request (/admin/quotes)<br/>(Project + Work Package + US ZIP + Scope)"] --> LUNA["Material Quoting Agent<br/>(gpt-6-luna | Responses API)"]
-    LUNA -->|1. Calculate quantities and costs| CALC["Deterministic application functions<br/>(validated inputs and unit conversions)"]
-    LUNA -->|2. Query US pricing and benchmarks| PROV["US MaterialPricingProvider Router"]
-    PROV --> EP["EstimationPro API<br/>(US Trade Benchmarks)"]
-    PROV --> SHD["SerpApi Home Depot US<br/>(Live Retail SKUs)"]
-    PROV --> ZNC["Zinc MCP<br/>(Home Depot / Lowes US)"]
-    CALC --> DRAFT["Structured Quote Draft (Zod)<br/>Line items + USD Prices + Source + Timestamp"]
-    EP --> DRAFT
-    SHD --> DRAFT
-    ZNC --> DRAFT
-    DRAFT --> REV["Office Admin Reviews & Confirms"]
-    REV -->|Persist quote only| MDB["MongoDB: material_quotes<br/>(Non-binding snapshot; no price catalog stored)"]
+    ADM["Office Admin Price Research<br/>(/admin/projects/[id]/quotes)"] --> AUTH["Project Admin Guard"]
+    AUTH --> API["Price Research Route"]
+    API --> PROV["Allowlisted MCP Adapters"]
+    PROV --> ZNC["Zinc<br/>search-products"]
+    PROV --> CIN["Cintra Supply<br/>explicit RFQ action only"]
+    PROV --> SSG["SSG MFG<br/>complete custom-part specs"]
+    PROV --> OMNI["Omnicost<br/>Bearer-authenticated US search"]
+    PROV -->|Provider-sourced prices| RESULT["Price Research Results<br/>(source + status + USD price/unit + freshness)"]
+    RESULT -->|Metadata only; no numeric prices| AI["Summary-only AI<br/>(Responses API)"]
+    AI --> SNAP["Internal Non-Binding Snapshot<br/>(summary + provider results)"]
+    RESULT --> SNAP
+    SNAP --> REVIEW["Office Admin Reviews & Saves"]
+    REVIEW --> MDB["MongoDB: MaterialQuote<br/>(project-scoped snapshot; no catalog)"]
+    AUTH -->|Separate explicit confirmation| RFQ["Cintra submit_rfq"]

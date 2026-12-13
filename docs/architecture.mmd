@@ -5,7 +5,7 @@ flowchart TB
         WRK["Field Worker — Mobile PWA (/field)<br/>Clock In/Out + Production + On-Demand GPS"]
     end
 
-    subgraph Vercel["Vercel Serverless (Next.js 16)"]
+    subgraph Render["Render Standard Node (Next.js 16)"]
         PX["proxy.ts (Clerk Auth & Role Routing)"]
         API["/api/v1/* Route Handlers"]
         GEO["Geo Service (Turf.js)"]
@@ -14,10 +14,10 @@ flowchart TB
     end
 
     subgraph Cloud["Managed Services"]
-        CLK["Clerk (Single Company Org + RBAC)"]
+        CLK["Clerk (Identity)"]
         MDB["MongoDB Atlas (2dsphere, ACID Tx, MaterialQuotes)"]
-        GW["Vercel AI Gateway (BYOK -> gpt-6-luna)"]
-        EXT["USA Suppliers<br/>(EstimationPro, SerpApi Home Depot, Zinc MCP)"]
+        OPENAI["OpenAI Responses API (gpt-6-luna)"]
+        EXT["Price Research MCPs<br/>(Zinc, Cintra Supply, SSG MFG, Omnicost)"]
     end
 
     ADM --> PX
@@ -29,6 +29,6 @@ flowchart TB
     API --> GEO
     API --> MDB
     API --> AGT
-    AGT --> GW
+    AGT --> OPENAI
     AGT --> US
     US --> EXT
