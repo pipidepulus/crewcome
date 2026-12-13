@@ -6,7 +6,7 @@ import { MaterialQuote, serializeMaterialQuote } from "@/lib/models/material-quo
 import { priceResearchApiError } from "@/lib/price-research-api";
 import {
   cintraSupplySearch,
-  omnicostMcpSearch,
+  serpapiHomeDepotSearch,
   SsgPartSpecSchema,
   ssgMfgSearch,
   zincMcpSearch,
@@ -45,16 +45,16 @@ export async function POST(
     }
 
     await connectToDatabase();
-    const [zinc, cintra, ssg, omnicost] = await Promise.all([
+    const [zinc, cintra, ssg, serpapi] = await Promise.all([
       zincMcpSearch({ query: input.query }),
       cintraSupplySearch(),
       ssgMfgSearch({
         query: input.query,
         ...(input.ssgPartSpec ? { partSpec: input.ssgPartSpec } : {}),
       }),
-      omnicostMcpSearch({ query: input.query }),
+      serpapiHomeDepotSearch({ query: input.query }),
     ]);
-    const providerResults = [zinc, cintra, ssg, omnicost];
+    const providerResults = [zinc, cintra, ssg, serpapi];
     const summary = await materialQuoteAgent().generateSummary({
       query: input.query,
       sources: providerResults.map((provider) => ({

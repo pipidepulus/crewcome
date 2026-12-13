@@ -17,5 +17,5 @@ services:
         sync: false
       - key: AI_MODEL
         value: gpt-6-luna
-      - key: OMNICOST_API_KEY
+      - key: SERPAPI_API_KEY
         sync: false

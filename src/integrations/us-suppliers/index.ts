@@ -4,7 +4,7 @@ export {
   submitCintraSupplyRfq,
   CintraRfqRequestSchema,
 } from "./cintra-supply-mcp";
-export { omnicostMcpSearch } from "./omnicost-mcp";
+export { serpapiHomeDepotSearch } from "./serpapi-home-depot";
 export { ssgMfgSearch, SsgPartSpecSchema } from "./ssg-mfg-mcp";
 export { zincMcpSearch } from "./zinc-mcp";
 export type {

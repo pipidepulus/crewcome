@@ -27,7 +27,7 @@ flowchart TB
         CLK["Clerk (Identity)"]
         MDB["MongoDB Atlas (GeoJSON fields, ACID Tx, MaterialQuotes)"]
         OPENAI["OpenAI Responses API (gpt-6-luna)"]
-        EXT["Price Research MCPs<br/>(Zinc, Cintra Supply, SSG MFG, Omnicost)"]
+        EXT["US Price Research Providers<br/>(SerpAPI Home Depot, Zinc MCP, Cintra Supply MCP, SSG MFG MCP)"]
     end
 
     ADM --> PX
@@ -387,6 +387,5 @@ Keep the embedded diagrams and their standalone counterparts synchronized.
 ## Environment Variables (`.env.example`)
 
 The checked-in [`.env.example`](../.env.example) is the source of truth.
-Provider MCP endpoints are configured in their adapters. Omnicost uses
-`OMNICOST_API_KEY` for Bearer authentication; Zinc requires no key in the
-current read-only integration.
+SerpAPI Home Depot search uses the server-side `SERPAPI_API_KEY`; Zinc, Cintra,
+and SSG MCP adapters require no API key.

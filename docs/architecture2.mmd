@@ -1,11 +1,11 @@
 flowchart LR
     ADM["Office Admin Price Research<br/>(/admin/projects/[id]/quotes)"] --> AUTH["Project Admin Guard"]
     AUTH --> API["Price Research Route"]
-    API --> PROV["Allowlisted MCP Adapters"]
+    API --> PROV["Price Research Adapters<br/>(MCP + SerpAPI)"]
     PROV --> ZNC["Zinc<br/>search-products"]
     PROV --> CIN["Cintra Supply<br/>explicit RFQ action only"]
     PROV --> SSG["SSG MFG<br/>complete custom-part specs"]
-    PROV --> OMNI["Omnicost<br/>Bearer-authenticated US search"]
+    PROV --> SERPAPI["SerpAPI<br/>Home Depot US search"]
     PROV -->|Provider-sourced prices| RESULT["Price Research Results<br/>(source + status + USD price/unit + freshness)"]
     RESULT -->|Metadata only; no numeric prices| AI["Summary-only AI<br/>(Responses API)"]
     AI --> SNAP["Internal Non-Binding Snapshot<br/>(summary + provider results)"]

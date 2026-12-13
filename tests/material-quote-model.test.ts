@@ -41,6 +41,29 @@ test("validates a project-scoped provider-sourced quote snapshot", async () => {
   await expect(new MaterialQuote(makeSnapshot()).validate()).resolves.toBeUndefined();
 });
 
+test("accepts SerpAPI and retains historical Omnicost snapshot sources", async () => {
+  const quote = new MaterialQuote(
+    makeSnapshot({
+      providerResults: [
+        {
+          source: "serpapi_home_depot",
+          status: "available",
+          checkedAt: now,
+          items: [],
+        },
+        {
+          source: "omnicost_mcp",
+          status: "available",
+          checkedAt: now,
+          items: [],
+        },
+      ],
+    }),
+  );
+
+  await expect(quote.validate()).resolves.toBeUndefined();
+});
+
 test("rejects binding snapshots and non-positive prices", async () => {
   const bindingQuote = new MaterialQuote(makeSnapshot({ isNonBinding: false }));
   const zeroPriceQuote = new MaterialQuote(

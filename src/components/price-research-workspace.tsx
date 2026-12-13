@@ -11,7 +11,8 @@ const providerLabels = {
   zinc_mcp: "Zinc",
   cintra_supply_mcp: "Cintra Supply",
   ssg_mfg_mcp: "SSG MFG",
-  omnicost_mcp: "Omnicost",
+  serpapi_home_depot: "Home Depot (SerpAPI)",
+  omnicost_mcp: "Omnicost (historical snapshot)",
 } as const;
 
 const statusLabels = {

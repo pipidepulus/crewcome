@@ -110,15 +110,18 @@ supplier catalog. A saved research report is not a supplier-issued quote.
 
 | Provider | Allowed use | Requirements and limits |
 |---|---|---|
+| [SerpAPI Home Depot](https://serpapi.com/home-depot-search-api) | Read-only `engine=home_depot` product search | Uses server-side `SERPAPI_API_KEY` and `country=us`; no delivery ZIP is passed by this MVP. No order or inventory actions. |
 | [Zinc MCP](https://mcp.zinc.com/mcp) | Read-only `search-products` | Product price search; no order tools |
 | [Cintra Supply MCP](https://www.cintrasupply.com/agents) | Separate `submit_rfq` and `get_quote` actions | A submitted RFQ sends BOM and contact details to its quote desk. Normal research never submits one; submission requires separate explicit admin confirmation. Quote acceptance and ordering are not available. |
 | [SSG MFG MCP](https://ssgmfg.com/developers) | `estimate_part` for custom manufacturing | Estimates are budgetary and require a complete custom-part specification. Without one, return not applicable without calling the provider. |
-| [Omnicost MCP](https://omnicost.com/en/guides/construction-cost-mcp-server) | Read-only `search_catalog` | Configure `OMNICOST_API_KEY` for Bearer authentication, query US pricing, and omit non-USD results. Do not use paid x402. |
 
-MCP adapters allowlist only the tools needed for these flows. Provider results
-remain authoritative: source, status, USD price and unit, price kind, and
-observation time are preserved; unavailable and not-applicable providers are
-shown explicitly. Provider terms,
+MCP adapters allowlist only the tools needed for their flows; SerpAPI uses only
+its Home Depot product-search endpoint. Provider results remain authoritative:
+source, status, USD price and unit, price kind, and observation time are
+preserved; unavailable and not-applicable providers are shown explicitly.
+Previously saved `MaterialQuote` snapshots may contain `omnicost_mcp`; that
+source remains readable and displayable only, and no new Omnicost requests are
+made. Provider terms,
 availability, and quotas can change and must be checked before live use.
 
 ### Price integrity and saved reports
@@ -141,11 +144,10 @@ provider action and remains a separate, explicitly confirmed workflow.
 
 ### Documentation sources
 
+SerpAPI's [Home Depot API documentation](https://serpapi.com/home-depot-search-api),
 Cintra's [agent documentation](https://www.cintrasupply.com/agents) and
-[OpenAPI description](https://www.cintrasupply.com/openapi.json), SSG's
+[OpenAPI description](https://www.cintrasupply.com/openapi.json), and SSG's
 [developer documentation](https://ssgmfg.com/developers) and
-[OpenAPI description](https://ssgmfg.com/openapi.json), and Omnicost's
-[MCP guide](https://omnicost.com/en/guides/construction-cost-mcp-server) and
-[MCP manifest](https://omnicost.com/.well-known/mcp.json) were checked for
+[OpenAPI description](https://ssgmfg.com/openapi.json) were checked for
 available tools and authentication behavior. These provider contracts may
 change; verify them again before enabling a live integration.

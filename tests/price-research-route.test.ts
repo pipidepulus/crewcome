@@ -9,7 +9,7 @@ const dependencies = vi.hoisted(() => ({
   cintraSupplySearch: vi.fn(),
   submitCintraSupplyRfq: vi.fn(),
   ssgMfgSearch: vi.fn(),
-  omnicostMcpSearch: vi.fn(),
+  serpapiHomeDepotSearch: vi.fn(),
   materialQuoteAgent: vi.fn(),
 }));
 
@@ -34,7 +34,7 @@ vi.mock("@/integrations/us-suppliers", async (importOriginal) => ({
   cintraSupplySearch: dependencies.cintraSupplySearch,
   submitCintraSupplyRfq: dependencies.submitCintraSupplyRfq,
   ssgMfgSearch: dependencies.ssgMfgSearch,
-  omnicostMcpSearch: dependencies.omnicostMcpSearch,
+  serpapiHomeDepotSearch: dependencies.serpapiHomeDepotSearch,
 }));
 vi.mock("@/agents/material-quote-agent", () => ({
   materialQuoteAgent: dependencies.materialQuoteAgent,
@@ -54,6 +54,33 @@ const zincResult = {
       unit: "bag",
       kind: "catalog_price",
       observedAt: checkedAt,
+    },
+  ],
+};
+const cintraResult = {
+  source: "cintra_supply_mcp",
+  status: "requires-confirmation",
+  checkedAt,
+  items: [],
+};
+const ssgResult = {
+  source: "ssg_mfg_mcp",
+  status: "not-applicable",
+  checkedAt,
+  items: [],
+};
+const serpapiResult = {
+  source: "serpapi_home_depot",
+  status: "available",
+  checkedAt,
+  items: [
+    {
+      item: "Concrete mix",
+      priceUsd: 8.99,
+      unit: "each",
+      kind: "catalog_price",
+      observedAt: checkedAt,
+      sourceUrl: "https://www.homedepot.com/p/concrete-mix/1",
     },
   ],
 };
@@ -81,25 +108,9 @@ beforeEach(() => {
   });
   dependencies.connectToDatabase.mockResolvedValue(undefined);
   dependencies.zincMcpSearch.mockResolvedValue(zincResult);
-  dependencies.cintraSupplySearch.mockResolvedValue({
-    source: "cintra_supply_mcp",
-    status: "requires-confirmation",
-    checkedAt,
-    items: [],
-  });
-  dependencies.ssgMfgSearch.mockResolvedValue({
-    source: "ssg_mfg_mcp",
-    status: "not-applicable",
-    checkedAt,
-    items: [],
-  });
-  dependencies.omnicostMcpSearch.mockResolvedValue({
-    source: "omnicost_mcp",
-    status: "unavailable",
-    checkedAt,
-    items: [],
-    error: "OMNICOST_API_KEY is required.",
-  });
+  dependencies.cintraSupplySearch.mockResolvedValue(cintraResult);
+  dependencies.ssgMfgSearch.mockResolvedValue(ssgResult);
+  dependencies.serpapiHomeDepotSearch.mockResolvedValue(serpapiResult);
   dependencies.materialQuoteAgent.mockReturnValue({
     generateSummary: vi.fn().mockResolvedValue({
       draft: {
@@ -158,13 +169,21 @@ test("creates a server-priced draft and does not send an RFQ during research", a
   expect(dependencies.zincMcpSearch).toHaveBeenCalledWith({
     query: "concrete mix",
   });
+  expect(dependencies.serpapiHomeDepotSearch).toHaveBeenCalledWith({
+    query: "concrete mix",
+  });
   expect(dependencies.submitCintraSupplyRfq).not.toHaveBeenCalled();
   expect(dependencies.createMaterialQuote).toHaveBeenCalledWith(
     expect.objectContaining({
       companyId: "company-1",
       projectId: "project-1",
       createdByUserId: "admin-1",
-      providerResults: expect.arrayContaining([zincResult]),
+      providerResults: [
+        zincResult,
+        cintraResult,
+        ssgResult,
+        serpapiResult,
+      ],
       isNonBinding: true,
     }),
   );

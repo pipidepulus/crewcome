@@ -9,7 +9,7 @@ vi.mock("../src/integrations/us-suppliers/mcp-client", async (importOriginal) =>
 import {
   cintraSupplySearch,
   getCintraSupplyQuote,
-  omnicostMcpSearch,
+  serpapiHomeDepotSearch,
   ssgMfgSearch,
   submitCintraSupplyRfq,
   zincMcpSearch,
@@ -34,20 +34,9 @@ function setupMcp(
   return client;
 }
 
-describe("MCP price research providers", () => {
-  const originalOmnicostKey = process.env.OMNICOST_API_KEY;
-
+describe("Supplier price research providers", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    delete process.env.OMNICOST_API_KEY;
-  });
-
-  afterEach(() => {
-    if (originalOmnicostKey === undefined) {
-      delete process.env.OMNICOST_API_KEY;
-    } else {
-      process.env.OMNICOST_API_KEY = originalOmnicostKey;
-    }
   });
 
   it("maps Zinc search results without exposing order tools", async () => {
@@ -86,6 +75,116 @@ describe("MCP price research providers", () => {
     );
     expect(client.callTool).toHaveBeenCalledWith("search-products", {
       query: "concrete mix",
+    });
+  });
+
+  describe("SerpAPI Home Depot price research", () => {
+    beforeEach(() => {
+      vi.stubEnv("SERPAPI_API_KEY", "");
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    });
+
+    it("reports unavailable and does not request products without an API key", async () => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+
+      const result = await serpapiHomeDepotSearch({ query: "concrete mix" });
+
+      expect(result).toMatchObject({
+        source: "serpapi_home_depot",
+        status: "unavailable",
+        items: [],
+      });
+      expect(result.error).toMatch(/SERPAPI_API_KEY/);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("maps priced Home Depot products from a server-side SerpAPI search", async () => {
+      vi.stubEnv("SERPAPI_API_KEY", "test-serpapi-key");
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          products: [
+            {
+              title: "Concrete mix",
+              price: 8.99,
+              link: "https://www.homedepot.com/p/concrete-mix/1",
+            },
+            { title: "Unpriced product" },
+          ],
+        }),
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      const result = await serpapiHomeDepotSearch({ query: "concrete mix" });
+      const requestUrl = new URL(String(fetchMock.mock.calls[0]?.[0]));
+
+      expect(result).toMatchObject({
+        source: "serpapi_home_depot",
+        status: "available",
+        checkedAt: expect.any(Date),
+        items: [
+          {
+            item: "Concrete mix",
+            priceUsd: 8.99,
+            unit: "not specified",
+            kind: "catalog_price",
+            observedAt: expect.any(Date),
+            sourceUrl: "https://www.homedepot.com/p/concrete-mix/1",
+          },
+        ],
+      });
+      expect(requestUrl.origin).toBe("https://serpapi.com");
+      expect(requestUrl.pathname).toBe("/search");
+      expect(requestUrl.searchParams.get("engine")).toBe("home_depot");
+      expect(requestUrl.searchParams.get("country")).toBe("us");
+      expect(requestUrl.searchParams.get("q")).toBe("concrete mix");
+      expect(requestUrl.searchParams.get("api_key")).toBe("test-serpapi-key");
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+        }),
+      );
+    });
+
+    it("returns unavailable when SerpAPI rejects the search", async () => {
+      vi.stubEnv("SERPAPI_API_KEY", "test-serpapi-key");
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue({ ok: false, status: 429 }),
+      );
+
+      const result = await serpapiHomeDepotSearch({ query: "concrete mix" });
+
+      expect(result).toMatchObject({
+        source: "serpapi_home_depot",
+        status: "unavailable",
+        items: [],
+      });
+      expect(result.error).toMatch(/429/);
+    });
+
+    it("redacts the API key from SerpAPI error responses", async () => {
+      const apiKey = "test-serpapi-key";
+      vi.stubEnv("SERPAPI_API_KEY", apiKey);
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue({
+          ok: true,
+          json: async () => ({ error: `Invalid API key: ${apiKey}` }),
+        }),
+      );
+
+      const result = await serpapiHomeDepotSearch({ query: "concrete mix" });
+
+      expect(result.status).toBe("unavailable");
+      expect(result.error).toBe("Invalid API key: [redacted]");
     });
   });
 
@@ -270,80 +369,4 @@ describe("MCP price research providers", () => {
     expect(client.callTool).toHaveBeenCalledWith("estimate_part", partSpec);
   });
 
-  it("does not call Omnicost without its configured bearer key", async () => {
-    const result = await omnicostMcpSearch({ query: "ready-mix concrete" });
-
-    expect(result).toMatchObject({
-      source: "omnicost_mcp",
-      status: "unavailable",
-      items: [],
-    });
-    expect(result.error).toMatch(/OMNICOST_API_KEY/);
-    expect(mcp.withMcpSession).not.toHaveBeenCalled();
-  });
-
-  it("queries Omnicost in the US and excludes non-USD catalog values", async () => {
-    process.env.OMNICOST_API_KEY = "test-key";
-    const client = setupMcp(
-      "search_catalog",
-      {
-        results: [
-          {
-            name: "Ready-mix concrete",
-            unit: "CY",
-            median_price: {
-              cents: 16500,
-              currency: "USD",
-              recorded_at: "2026-12-10T12:00:00.000Z",
-            },
-          },
-          {
-            name: "Concrete block",
-            unit: "each",
-            median_price: {
-              cents: 500,
-              currency: "EUR",
-              recorded_at: "2026-12-10T12:00:00.000Z",
-            },
-          },
-        ],
-      },
-      {
-        type: "object",
-        properties: {
-          query: { type: "string" },
-          region: { type: "string" },
-          limit: { type: "integer" },
-        },
-      },
-    );
-
-    const result = await omnicostMcpSearch({ query: "ready-mix concrete" });
-
-    expect(result).toMatchObject({
-      source: "omnicost_mcp",
-      status: "available",
-      items: [
-        {
-          item: "Ready-mix concrete",
-          priceUsd: 165,
-          unit: "CY",
-          kind: "catalog_benchmark",
-        },
-      ],
-    });
-    expect(client.callTool).toHaveBeenCalledWith("search_catalog", {
-      query: "ready-mix concrete",
-      region: "US",
-      limit: 5,
-    });
-    expect(mcp.withMcpSession).toHaveBeenCalledWith(
-      expect.objectContaining({
-        endpoint: "https://omnicost.com/api/mcp",
-        bearerToken: "test-key",
-        allowedTools: ["search_catalog"],
-      }),
-      expect.any(Function),
-    );
-  });
 });

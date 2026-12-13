@@ -327,7 +327,12 @@ export interface MaterialQuote {
   advisoryFlags: string[];
   aiModel: string;
   providerResults: Array<{
-    source: "zinc_mcp" | "cintra_supply_mcp" | "ssg_mfg_mcp" | "omnicost_mcp";
+    source:
+      | "zinc_mcp"
+      | "cintra_supply_mcp"
+      | "ssg_mfg_mcp"
+      | "serpapi_home_depot"
+      | "omnicost_mcp"; // Legacy snapshots only.
     status:
       | "available"
       | "unavailable"

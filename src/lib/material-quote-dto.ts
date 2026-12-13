@@ -4,7 +4,8 @@ const SupplierSourceSchema = z.enum([
   "zinc_mcp",
   "cintra_supply_mcp",
   "ssg_mfg_mcp",
-  "omnicost_mcp",
+  "serpapi_home_depot",
+  "omnicost_mcp", // Legacy snapshots only.
 ]);
 const SupplierStatusSchema = z.enum([
   "available",

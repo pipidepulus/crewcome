@@ -2,7 +2,8 @@ export type SupplierSource =
   | "zinc_mcp"
   | "cintra_supply_mcp"
   | "ssg_mfg_mcp"
-  | "omnicost_mcp";
+  | "serpapi_home_depot"
+  | "omnicost_mcp"; // Legacy source retained for historical snapshots.
 
 export type SupplierResultStatus =
   | "available"

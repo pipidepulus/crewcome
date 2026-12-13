@@ -22,7 +22,7 @@
 | Database & Spatial | MongoDB Atlas (Mongoose, GeoJSON fields, ACID transactions; no `2dsphere` indexes are currently defined) |
 | Maps & Geofencing | MapLibre GL JS + OpenFreeMap + GeoJSON + Turf.js |
 | AI & Models | OpenAI Responses API directly (`OPENAI_API_KEY`; `AI_MODEL`, default `gpt-6-luna`) |
-| US Material Price Research (Admin only) | Zinc, Cintra Supply, SSG MFG, and Omnicost MCP |
+| US Material Price Research (Admin only) | SerpAPI Home Depot, Zinc, Cintra Supply, and SSG MFG |
 | UI & Charts | Tailwind CSS, shadcn/ui, TanStack Table, Recharts |
 | Testing & Evals | Vitest, Playwright, Promptfoo |
 
@@ -58,7 +58,7 @@
    - Never combine unlike package units (`CY`, `SF`, `ST`, `LF`, `EA`) into an unweighted overall progress percentage.
 5. **Material Price-Research Boundary**:
    - **Do not** store a supplier material price catalog in MongoDB; persist only project-scoped `MaterialQuote` price-research snapshots with provider-sourced USD prices and `isNonBinding: true`.
-   - Zinc and Omnicost searches are read-only. SSG estimates require a complete custom-part specification. Cintra RFQs require a separate, explicit admin confirmation and user-provided contact details. Never expose quote-acceptance, purchasing, or order tools, and never use Omnicost x402.
+   - SerpAPI Home Depot and Zinc searches are read-only. SerpAPI uses the server-side `SERPAPI_API_KEY`; Zinc, Cintra, and SSG MCP adapters require no API key. SSG estimates require a complete custom-part specification. Cintra RFQs require a separate, explicit admin confirmation and user-provided contact details. Never expose quote-acceptance, purchasing, or order tools. Keep `omnicost_mcp` only to read historical snapshots; never query Omnicost.
 6. **Human-in-the-Loop AI**: The AI may summarize provider results, but it cannot create, calculate, or change prices. Agents never auto-approve attendance, alter raw telemetry, mutate allocations, or place supplier orders.
 
 ---
