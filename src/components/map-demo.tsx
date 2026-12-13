@@ -8,8 +8,7 @@ import {
 import "maplibre-gl/dist/maplibre-gl.css";
 import { syntheticDemo } from "../lib/synthetic-demo";
 
-const MAP_STYLE =
-  "https://demotiles.maplibre.org/style.json";
+const MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty";
 
 export interface MapDemoProps {
   className?: string;
@@ -18,8 +17,8 @@ export interface MapDemoProps {
 /**
  * Renders an interactive MapLibre map showing the synthetic demo site
  * perimeter and work-package zones. Purely presentational: no geofencing
- * enforcement, no live GPS, no server calls. Safe to run in local dev and
- * on Vercel without code changes.
+ * enforcement, no live GPS, no server calls. It has no hosting-specific
+ * behavior.
  */
 export function MapDemo({ className }: MapDemoProps) {
   const mapRef = useRef<HTMLDivElement | null>(null);
@@ -27,10 +26,20 @@ export function MapDemo({ className }: MapDemoProps) {
   const [isReady, setIsReady] = useState(false);
 
   useEffect(() => {
-    if (!mapRef.current || mapInstanceRef.current) return;
+    const container = mapRef.current;
+    if (!container || mapInstanceRef.current) return;
+
+    const designTokens = getComputedStyle(container);
+    const perimeterColor = designTokens
+      .getPropertyValue("--chart-actual")
+      .trim();
+    const zoneColor = designTokens.getPropertyValue("--chart-planned").trim();
+    if (!perimeterColor || !zoneColor) {
+      throw new Error("Map color tokens are not configured");
+    }
 
     const map = new MaplibreglMap({
-      container: mapRef.current as HTMLElement,
+      container,
       style: MAP_STYLE,
       center: syntheticDemo.referencePoint,
       zoom: 17,
@@ -52,7 +61,7 @@ export function MapDemo({ className }: MapDemoProps) {
         type: "fill",
         source: "site-perimeter",
         paint: {
-          "fill-color": "#f59e0b",
+          "fill-color": perimeterColor,
           "fill-opacity": 0.15,
         },
       });
@@ -61,7 +70,7 @@ export function MapDemo({ className }: MapDemoProps) {
         type: "line",
         source: "site-perimeter",
         paint: {
-          "line-color": "#f59e0b",
+          "line-color": perimeterColor,
           "line-width": 3,
         },
       });
@@ -78,7 +87,7 @@ export function MapDemo({ className }: MapDemoProps) {
           type: "fill",
           source: `zone-${feature.properties.id}`,
           paint: {
-            "fill-color": "#3b82f6",
+            "fill-color": zoneColor,
             "fill-opacity": 0.1,
           },
         });
@@ -87,7 +96,7 @@ export function MapDemo({ className }: MapDemoProps) {
           type: "line",
           source: `zone-${feature.properties.id}`,
           paint: {
-            "line-color": "#3b82f6",
+            "line-color": zoneColor,
             "line-width": 2,
           },
         });
@@ -105,11 +114,22 @@ export function MapDemo({ className }: MapDemoProps) {
   }, []);
 
   return (
-    <div className={`relative w-full h-96 rounded-lg border border-stone-300 ${className ?? ""}`}>
-      <div ref={mapRef} className="absolute inset-0" />
+    <div
+      className={`mapcn-map relative h-96 w-full overflow-hidden rounded-lg border border-border bg-card ${className ?? ""}`}
+    >
+      <div
+        ref={mapRef}
+        className="absolute inset-0"
+        role="region"
+        aria-label="Interactive construction site map"
+      />
       {!isReady && (
-        <div className="absolute inset-0 flex items-center justify-center bg-stone-50/50">
-          <span className="text-sm text-stone-500">Loading map…</span>
+        <div
+          className="absolute inset-0 flex items-center justify-center bg-muted/50"
+          role="status"
+          aria-live="polite"
+        >
+          <span className="text-sm text-muted-foreground">Loading map…</span>
         </div>
       )}
     </div>
