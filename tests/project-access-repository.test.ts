@@ -17,6 +17,7 @@ import { projectAccessRepository } from "../src/lib/project-access-repository";
 
 const companyId = "0123456789abcdef01234567";
 const companyObjectId = new Types.ObjectId(companyId);
+const profileObjectId = new Types.ObjectId("abcdefabcdefabcdefabcdef");
 
 describe("MongoDB project access repository", () => {
   beforeEach(() => {
@@ -32,13 +33,13 @@ describe("MongoDB project access repository", () => {
     database.toArray
       .mockResolvedValueOnce([{ _id: companyObjectId }])
       .mockResolvedValueOnce([
-        { _id: "profile_1", companyId, clerkUserId: "clerk_user" },
+        { _id: profileObjectId, companyId, clerkUserId: "clerk_user" },
       ]);
     await expect(projectAccessRepository.findCompany(companyId)).resolves.toEqual({
       id: companyId,
     });
     await expect(projectAccessRepository.findProfile("clerk_user", companyId)).resolves.toEqual({
-      id: "profile_1",
+      id: profileObjectId.toString(),
       companyId,
       clerkUserId: "clerk_user",
     });

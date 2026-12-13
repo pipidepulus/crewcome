@@ -48,12 +48,16 @@ export const projectAccessRepository: ProjectAccessRepository = {
   },
   async findProfile(clerkUserId, companyId) {
     const db = await database();
-    const records = await db.collection<{ _id: string; companyId: string; clerkUserId: string }>("userprofiles")
+    const records = await db.collection<{ _id: Types.ObjectId; companyId: string; clerkUserId: string }>("userprofiles")
       .find({ clerkUserId, companyId }, { projection: { _id: 1, companyId: 1, clerkUserId: 1 } })
       .limit(2).toArray();
     if (records.length > 1) throw new Error("User profile identity is ambiguous");
     if (!records.length) return null;
-    const { _id, ...profile } = profileSchema.parse(records[0]);
+    const { _id, ...profile } = profileSchema.parse({
+      _id: records[0]._id.toString(),
+      companyId: records[0].companyId,
+      clerkUserId: records[0].clerkUserId,
+    });
     return { id: _id, ...profile };
   },
 };
