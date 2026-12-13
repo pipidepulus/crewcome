@@ -19,6 +19,14 @@ export interface ProjectSitePin {
   status: "clear" | "review" | "alert";
 }
 
+export interface ProjectSiteSubZone {
+  zoneId: string;
+  name: string;
+  geometry: ProjectPolygon;
+}
+
+const EMPTY_SUB_ZONES: readonly ProjectSiteSubZone[] = [];
+
 interface SiteMapFeatureCollection {
   type: "FeatureCollection";
   features: Array<{
@@ -30,7 +38,10 @@ interface SiteMapFeatureCollection {
   }>;
 }
 
-function createBoundaryData(geofence: ProjectPolygon): SiteMapFeatureCollection {
+function createBoundaryData(
+  geofence: ProjectPolygon,
+  subZones: readonly ProjectSiteSubZone[],
+): SiteMapFeatureCollection {
   return {
     type: "FeatureCollection",
     features: [
@@ -39,6 +50,15 @@ function createBoundaryData(geofence: ProjectPolygon): SiteMapFeatureCollection 
         geometry: geofence,
         properties: { kind: "perimeter" },
       },
+      ...subZones.map((subZone) => ({
+        type: "Feature" as const,
+        geometry: subZone.geometry,
+        properties: {
+          kind: "subZone",
+          zoneId: subZone.zoneId,
+          name: subZone.name,
+        },
+      })),
     ],
   };
 }
@@ -60,12 +80,16 @@ function createPinData(pins: readonly ProjectSitePin[]): SiteMapFeatureCollectio
 export function ProjectSiteMap({
   geofence,
   pins,
+  subZones = EMPTY_SUB_ZONES,
 }: {
   geofence: ProjectPolygon;
-  pins: ProjectSitePin[];
+  pins: readonly ProjectSitePin[];
+  subZones?: readonly ProjectSiteSubZone[];
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMapType | null>(null);
+  const pinsRef = useRef(pins);
+  pinsRef.current = pins;
   const [mapReady, setMapReady] = useState(false);
 
   useEffect(() => {
@@ -74,7 +98,8 @@ export function ProjectSiteMap({
 
     const styles = getComputedStyle(container);
     const perimeterColor = styles.getPropertyValue("--chart-actual").trim();
-    if (!perimeterColor) {
+    const subZoneColor = styles.getPropertyValue("--chart-planned").trim();
+    if (!perimeterColor || !subZoneColor) {
       throw new Error("Map color tokens are not configured.");
     }
 
@@ -91,7 +116,7 @@ export function ProjectSiteMap({
     map.on("load", () => {
       map.addSource("project-site-boundary", {
         type: "geojson",
-        data: createBoundaryData(geofence),
+        data: createBoundaryData(geofence, subZones),
       });
       map.addLayer({
         id: "project-site-boundary-fill",
@@ -100,6 +125,43 @@ export function ProjectSiteMap({
         paint: {
           "fill-color": perimeterColor,
           "fill-opacity": 0.13,
+        },
+      });
+      map.addLayer({
+        id: "project-site-subzone-fill",
+        type: "fill",
+        source: "project-site-boundary",
+        filter: ["==", ["get", "kind"], "subZone"],
+        paint: {
+          "fill-color": subZoneColor,
+          "fill-opacity": 0.22,
+        },
+      });
+      map.addLayer({
+        id: "project-site-subzone-line",
+        type: "line",
+        source: "project-site-boundary",
+        filter: ["==", ["get", "kind"], "subZone"],
+        paint: {
+          "line-color": subZoneColor,
+          "line-width": 2,
+          "line-dasharray": [2, 1],
+        },
+      });
+      map.addLayer({
+        id: "project-site-subzone-labels",
+        type: "symbol",
+        source: "project-site-boundary",
+        filter: ["==", ["get", "kind"], "subZone"],
+        layout: {
+          "text-field": ["get", "name"],
+          "text-size": 12,
+          "text-allow-overlap": false,
+        },
+        paint: {
+          "text-color": subZoneColor,
+          "text-halo-color": "#ffffff",
+          "text-halo-width": 1.5,
         },
       });
       map.addLayer({
@@ -113,7 +175,7 @@ export function ProjectSiteMap({
       });
       map.addSource("project-site-gps", {
         type: "geojson",
-        data: createPinData(pins),
+        data: createPinData(pinsRef.current),
       });
       map.addLayer({
         id: "project-site-gps-pins",
@@ -143,7 +205,7 @@ export function ProjectSiteMap({
       mapRef.current = null;
       setMapReady(false);
     };
-  }, [geofence, pins]);
+  }, [geofence, subZones]);
 
   useEffect(() => {
     const source = mapRef.current?.getSource("project-site-gps");

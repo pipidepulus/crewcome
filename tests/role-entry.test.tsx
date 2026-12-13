@@ -2,10 +2,41 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const authorization = vi.hoisted(() => ({ requireCompanyRole: vi.fn() }));
+const supervisorDependencies = vi.hoisted(() => {
+  const projectQuery = {
+    select: vi.fn(),
+    sort: vi.fn(),
+    lean: vi.fn(),
+  };
+
+  return {
+    requireProjectProfileId: vi.fn(),
+    connectMongo: vi.fn(),
+    findProjects: vi.fn(),
+    projectQuery,
+  };
+});
 
 vi.mock("../src/lib/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/lib/auth")>();
   return { ...actual, requireCompanyRole: authorization.requireCompanyRole };
+});
+
+vi.mock("../src/lib/connect-mongodb", () => ({
+  default: supervisorDependencies.connectMongo,
+}));
+
+vi.mock("../src/lib/models/project", () => ({
+  Project: { find: supervisorDependencies.findProjects },
+}));
+
+vi.mock("../src/lib/production-report-api", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../src/lib/production-report-api")>();
+  return {
+    ...actual,
+    requireProjectProfileId: supervisorDependencies.requireProjectProfileId,
+  };
 });
 
 import { AuthorizationError } from "../src/lib/auth";
@@ -17,6 +48,20 @@ import FieldPage from "../src/app/field/page";
 describe("role-based entry", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    supervisorDependencies.requireProjectProfileId.mockResolvedValue(
+      "profile_1",
+    );
+    supervisorDependencies.connectMongo.mockResolvedValue(undefined);
+    supervisorDependencies.findProjects.mockReturnValue(
+      supervisorDependencies.projectQuery,
+    );
+    supervisorDependencies.projectQuery.select.mockReturnValue(
+      supervisorDependencies.projectQuery,
+    );
+    supervisorDependencies.projectQuery.sort.mockReturnValue(
+      supervisorDependencies.projectQuery,
+    );
+    supervisorDependencies.projectQuery.lean.mockResolvedValue([]);
   });
 
   it.each([
@@ -27,6 +72,7 @@ describe("role-based entry", () => {
     authorization.requireCompanyRole.mockResolvedValue({
       userId: "user_1",
       organizationId: "org_company",
+      companyId: "company_1",
       role,
     });
 
@@ -67,9 +113,16 @@ describe("role-based entry", () => {
     authorization.requireCompanyRole.mockResolvedValue({
       userId: "user_1",
       organizationId: "org_company",
+      companyId: "company_1",
       role,
     });
-    expect(renderToStaticMarkup(await Page())).toContain("Workspace");
+    const workspaceLabel =
+      role === "supervisor"
+        ? "Assigned jobsites"
+        : role === "admin"
+          ? "Company workspace"
+          : "Workspace";
+    expect(renderToStaticMarkup(await Page())).toContain(workspaceLabel);
     expect(authorization.requireCompanyRole).toHaveBeenCalledWith([role]);
 
     authorization.requireCompanyRole.mockRejectedValue(

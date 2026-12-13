@@ -49,6 +49,7 @@ describe("project entry pages", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     persistence.projectFindOne.mockReturnValue({
+      select: vi.fn().mockReturnThis(),
       lean: vi.fn().mockResolvedValue({
         _id: "project_1",
         companyId: "company_1",
@@ -79,6 +80,8 @@ describe("project entry pages", () => {
       }),
     });
     persistence.workPackageFind.mockReturnValue({
+      select: vi.fn().mockReturnThis(),
+      sort: vi.fn().mockReturnThis(),
       lean: vi.fn().mockResolvedValue([]),
     });
     persistence.attendanceFind.mockReturnValue({
@@ -114,9 +117,7 @@ describe("project entry pages", () => {
     });
     const params = Promise.resolve({ id: "project_1" });
     const markup = renderToStaticMarkup(await Page({ params }));
-    expect(markup).toContain(
-      role === "admin" ? "Warehouse" : "workspace is being prepared",
-    );
+    expect(markup).toContain("Warehouse");
     expect(authorization.requireProjectAccess).toHaveBeenCalledWith(
       "project_1", [role], authorization.repository,
     );
@@ -129,6 +130,14 @@ describe("project entry pages", () => {
         projectId: "project_1",
       });
       expect(persistence.attendanceFind).toHaveBeenCalledWith({
+        projectId: "project_1",
+      });
+    } else {
+      expect(persistence.projectFindOne).toHaveBeenCalledWith({
+        _id: "project_1",
+        companyId: "company_1",
+      });
+      expect(persistence.workPackageFind).toHaveBeenCalledWith({
         projectId: "project_1",
       });
     }
