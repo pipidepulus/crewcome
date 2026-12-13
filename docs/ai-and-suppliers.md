@@ -1,13 +1,13 @@
-# AI Agents (Responses API) & USA-Only Material Suppliers
+# AI Agents (Responses API) & US Price Research
 
 ## Code-First Agent Architecture
 
 OpenAI self-serve fine-tuning, Agent Builder, and reusable platform prompts (`/v1/prompts`) are retired. All agent behavior lives in versioned TypeScript under `src/agents/` and is regression-tested with **Promptfoo** + **Vitest** under `evals/`.
 
-### Gateway & Model Configuration (`src/agents/client.ts`)
-- **Endpoint**: Vercel AI Gateway (`https://ai-gateway.vercel.sh/v1/responses`) using **BYOK** (single OpenAI key configured in Vercel AI Gateway; OIDC auth in production).
-- **Only Model (`openai/gpt-6-luna`)**:
-  - Used for Worker (`/field`) note/photo extraction, Supervisor (`/supervisor`) anomaly summaries, and all Admin AI workflows, including material quotes and executive audits (`text.format: json_schema, strict: true` for quote assembly).
+### Direct OpenAI Responses API (`src/agents/client.ts`)
+- **Endpoint**: `https://api.openai.com/v1/responses`, authenticated with `OPENAI_API_KEY`.
+- **Model**: `gpt-6-luna`, configured through `AI_MODEL` (defaults to `gpt-6-luna`).
+  - Used for Worker (`/field`) note/photo extraction, Supervisor (`/supervisor`) anomaly summaries, and Admin workflows, including material price-research summaries and executive audits.
   - `reasoning.effort`: `"none"` or `"low"` for fast extraction; `"medium"` for quoting.
 - Do not switch to another model for complex workloads, low confidence, or
   invalid output. Flag low-confidence results for human review. If output fails
@@ -23,8 +23,8 @@ OpenAI self-serve fine-tuning, Agent Builder, and reusable platform prompts (`/v
 2. **Attendance & Allocation Auditor Agent (`attendanceAuditorAgent`)**:
    - Input: Daily portions of `AttendanceRecord[]`, `LaborAllocation[]`, and `ProductionReport[]`.
    - Output: Advisory anomaly list (`MISSING_CHECKOUT`, `LOW_GPS_ACCURACY`, `OUTSIDE_PERIMETER`, `HIGH_UNALLOCATED_LH`). Never auto-approves records.
-3. **US Material Quoting Agent (`materialQuoteAgent` — Admin Only)**:
-   - Extracts the requested scope and inputs, calls deterministic application functions to calculate quantities and costs, and uses `src/integrations/us-suppliers/` to fetch USD prices or cost benchmarks. It returns a non-binding `MaterialQuote` draft for Admin review.
+3. **US Material Price Research Agent (`materialQuoteAgent` — Admin Only)**:
+   - Summarizes the status and item descriptions returned by the provider adapters. Numeric prices are excluded from both the model input and output; the server stores provider-sourced USD prices unchanged in the `MaterialQuote` snapshot.
 
 ## Material quantity and quote calculations
 
@@ -35,6 +35,9 @@ Measured quantities retain exact
 rational precision when passed to line calculations. The calculators do not
 build quotes or contact suppliers. The remaining items below
 are specifications for future functions.
+The active MVP price-research workspace does not use these takeoff
+calculations. Admins enter a quantity and unit for context; the report lists
+provider unit prices and does not calculate extended prices or totals.
 The agent identifies the requested materials, dimensions, and
 units from the admin's input; it must not rely on model-generated arithmetic.
 The application validates inputs and executes the calculations. The admin
@@ -98,113 +101,51 @@ confirming a quote.
 These examples verify arithmetic and unit handling, not structural design or
 the suitability of a material for a particular project.
 
-## USA-Only Material Pricing & Takeoff Connectors (`src/integrations/us-suppliers/`)
+## US Construction Price Research (`src/integrations/us-suppliers/`)
 
-MongoDB stores prices only within confirmed `MaterialQuote` snapshots, not as
-standalone prices or price lists. Providers are queried on demand to prepare
-quotes. Retail prices and cost benchmarks must be identified by source and
-freshness; a benchmark is not necessarily a live retail price.
+The admin-only, project-scoped workspace queries providers on demand and stores
+the results in an internal, non-binding `MaterialQuote` draft. After review,
+the admin explicitly saves the report. The app does not store a standalone
+supplier catalog. A saved research report is not a supplier-issued quote.
 
-For each quote request, consult all documented pricing sources: EstimationPro,
-SerpApi Home Depot US, and Zinc Hosted MCP. If a source cannot be queried
-because of its terms, quota, or availability, identify it as unavailable rather
-than silently omitting it.
-These connections are for non-binding quotes only, not purchases.
+| Provider | Allowed use | Requirements and limits |
+|---|---|---|
+| [Zinc MCP](https://mcp.zinc.com/mcp) | Read-only `search-products` | Product price search; no order tools |
+| [Cintra Supply MCP](https://www.cintrasupply.com/agents) | Separate `submit_rfq` and `get_quote` actions | A submitted RFQ sends BOM and contact details to its quote desk. Normal research never submits one; submission requires separate explicit admin confirmation. Quote acceptance and ordering are not available. |
+| [SSG MFG MCP](https://ssgmfg.com/developers) | `estimate_part` for custom manufacturing | Estimates are budgetary and require a complete custom-part specification. Without one, return not applicable without calling the provider. |
+| [Omnicost MCP](https://omnicost.com/en/guides/construction-cost-mcp-server) | Read-only `search_catalog` | Configure `OMNICOST_API_KEY` for Bearer authentication, query US pricing, and omit non-USD results. Do not use paid x402. |
 
-### External purchase confirmation and quote follow-up
+MCP adapters allowlist only the tools needed for these flows. Provider results
+remain authoritative: source, status, USD price and unit, price kind, and
+observation time are preserved; unavailable and not-applicable providers are
+shown explicitly. Provider terms,
+availability, and quotas can change and must be checked before live use.
 
-The admin may compare quotes and record a purchase completed outside the app,
-including the items and actual prices paid. The confirmation does not place an
-order or manage inventory, and quoted prices remain separate from actual paid
-prices. Preserve both as historical records.
+### Price integrity and saved reports
 
-If a saved quote has no external purchase confirmation 12 hours after
-`quotedAt`, alert the admin and request a new quote. The admin initiates any
-new request; do not silently query suppliers or replace the old snapshot.
-The isolated follow-up function determines whether that interval has elapsed;
-it does not schedule or send alerts.
-The 12-hour follow-up is not a supplier price guarantee and does not override
-an earlier supplier expiration or provider terms.
+- The application obtains numeric prices directly from providers. The AI input
+  excludes price values, and its strict output schema allows only a summary and
+  advisory flags. It cannot create, calculate, or change prices.
+- The workspace displays provider unit prices and the admin-entered quantity
+  and unit for context. It does not calculate extended prices or quote totals.
+- The research route creates a project-scoped draft. After review, the admin's
+  Save action marks the `MaterialQuote` snapshot as saved with
+  `isNonBinding: true`. Client-supplied prices are rejected; provider results
+  are not overwritten by AI output.
+- Provider searches are user-triggered. There is no background refresh,
+  provider usage dashboard, or in-app quota enforcement in this MVP.
 
-Verify provider availability, terms, and commercial licensing before integration.
-[EstimationPro's API documentation](https://estimationpro.ai/tools/api) states that its
-free API is for non-commercial use and requires attribution. Do not use it commercially
-unless the provider grants the necessary permission. Its item `lastVerified` value,
-not the response's `meta.updated` value, indicates the item's freshness.
+Supplier purchasing, quote acceptance, order placement, and inventory
+management are out of scope. Cintra RFQ submission is the only write-style
+provider action and remains a separate, explicitly confirmed workflow.
 
-| Connector | Endpoint / Protocol | Cost / Auth | Role in Pipeline |
-|---|---|---|---|
-| **EstimationPro Free API** | `https://estimationpro.ai/api/v1` (`/costs`, `/trades`, `/multipliers`) | No API key; non-commercial use with attribution; 100 requests/day per IP shared across these endpoints | US trade cost benchmarks + state/metro multipliers |
-| **SerpApi Home Depot US** | `https://serpapi.com/search?engine=home_depot` & SerpApi MCP | Free tier: 250 searches/month; cached searches do not count | Live Home Depot US retail SKU prices, store availability by `usZipCode` |
-| **Zinc Hosted MCP** | `https://mcp.zinc.com/mcp` | API Key; expose read/search tools only | US retail catalog search across **The Home Depot** and **Lowe's** |
+### Documentation sources
 
-The Zinc server also exposes order-related capabilities. The integration must
-explicitly allowlist only the required read/search tools and never expose order tools.
-
-## Provider quota controls
-
-These are requirements for future integrations; no quota controls or supplier
-adapters are implemented yet.
-
-### Provider limits to verify
-
-- [EstimationPro](https://estimationpro.ai/tools/api) documents a combined
-  100 requests/day per IP for the listed endpoints, resetting at midnight UTC;
-  it also documents a site-wide per-IP limit of 100 requests/minute. The
-  `/index` endpoint has a separate daily limit. Its counters are per server
-  instance and may not be reliable across requests. The API's non-commercial
-  license and attribution requirement still apply.
-- [SerpApi pricing](https://serpapi.com/pricing) lists 250 successful searches
-  per month and guaranteed throughput of 50 successful searches/hour for the
-  free plan. It states cached, errored, and failed searches do not count toward
-  monthly searches. The hourly throughput is not a stated monthly quota.
-  Verify the account's billing cycle, terms, and actual plan before use.
-- Zinc limits and commercial terms are not specified here. Verify them before
-  enabling the integration.
-
-These values were checked against provider documentation on 2026-12-07. They
-may change; do not treat them as permanent or as guaranteed available capacity.
-
-### Required behavior
-
-1. Configure each documented service's applicable plan, quota scopes, periods,
-   and reset rules from verified terms. Record which settings are unknown; do not assume an
-   undocumented quota is unlimited.
-2. Track application-originated attempts and known billable consumption per
-   provider and quota period across application instances. Account for
-   concurrent requests atomically, including retries. Where a request's
-   billable outcome is unknown, reserve capacity conservatively until it can
-   be reconciled or the period ends.
-3. Use provider-reported remaining capacity when available, and distinguish it
-   from the application's estimates. Usage from other clients sharing an IP or
-   account, provider-side counting, and inconsistent headers can make actual
-   remaining capacity lower or unknown.
-4. On `/admin/quotes` in MVP/development, show provider status, usage and
-   limits when known, reset time when known, and warnings at 25%, 50%, 75%,
-   and 90% of quota consumed. Label estimates and unknown values; do not
-   display them as authoritative balances. Production does not require these
-   quota warnings; verify its account terms and enforce any applicable limits.
-5. Before each outbound request, enforce configured quota limits. At exhaustion or
-   after a provider rate-limit response, stop requests to that provider and
-   notify the admin; retry only when the applicable reset or retry guidance
-   allows it. If quota state cannot be checked reliably, do not issue a request
-   that could exceed the configured quota.
-6. Do not present a stale or unavailable price as current, or a benchmark as
-   a retail quote. If a provider is unavailable, clearly identify missing results and
-   follow the admin-approved reduced-scope rule above; do not invent prices.
-7. Never automatically upgrade a plan or renew early. Provider-side automatic
-   billing or renewal settings must also be reviewed; the app cannot control
-   charges configured outside it. Placing orders remains out of scope.
-
-### Implementation checks
-
-Production is expected to use authorized accounts, but unlimited capacity must be verified
-against each provider's actual terms rather than assumed. Confirm each account's
-quota, licensing, and billing settings before a customer demonstration. The
-controls reduce surprises but cannot guarantee enough provider capacity or
-prevent every external charge.
-
-Verify whether provider terms permit the intended quote snapshot storage.
-Verify the configured model's account availability, structured-output
-validation and retry behavior, role permissions, and provider tool allowlists.
-Create and run Promptfoo and Vitest evaluations for these behaviors.
+Cintra's [agent documentation](https://www.cintrasupply.com/agents) and
+[OpenAPI description](https://www.cintrasupply.com/openapi.json), SSG's
+[developer documentation](https://ssgmfg.com/developers) and
+[OpenAPI description](https://ssgmfg.com/openapi.json), and Omnicost's
+[MCP guide](https://omnicost.com/en/guides/construction-cost-mcp-server) and
+[MCP manifest](https://omnicost.com/.well-known/mcp.json) were checked for
+available tools and authentication behavior. These provider contracts may
+change; verify them again before enabling a live integration.

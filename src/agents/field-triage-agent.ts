@@ -1,22 +1,13 @@
-import { aiGatewayClient, type AiGatewayRequest } from "./client";
+import {
+  openAIResponsesClient,
+  type OpenAIResponsesClient,
+  type OpenAIResponsesRequest,
+} from "./client";
 import {
   FieldTriageResult,
   FieldTriageResultSchema,
-  type AgentConfig,
   type AgentResult,
 } from "./schemas";
-
-export interface GatewayClient {
-  generate(request: AiGatewayRequest): Promise<{
-    model: string;
-    output: Array<{
-      type: string;
-      role: string;
-      content: Array<{ type: string; text: string }>;
-    }>;
-    usage: { inputTokens: number; outputTokens: number };
-  }>;
-}
 
 /**
  * fieldTriageAgent triages field worker reports (attendance, production,
@@ -24,8 +15,8 @@ export interface GatewayClient {
  * never mutates allocations or auto-approves anything. Output is validated
  * with Zod. One retry is allowed before reporting failure.
  */
-export function fieldTriageAgent(config: AgentConfig, client?: GatewayClient) {
-  const gateway = client ?? aiGatewayClient(config);
+export function fieldTriageAgent(client?: OpenAIResponsesClient) {
+  const openAI = client ?? openAIResponsesClient();
 
   async function generateTriage(request: {
     reportId: string;
@@ -33,8 +24,8 @@ export function fieldTriageAgent(config: AgentConfig, client?: GatewayClient) {
     rawReport: string;
   }): Promise<AgentResult<FieldTriageResult>> {
     const prompt = `You are a field report triage assistant for crewcome (construction operations).\nTriage the following field worker report.\n\nReport ID: ${request.reportId}\nProject: ${request.projectId}\nRaw report: ${request.rawReport}\n\nReturn ONLY a JSON object matching this schema exactly. Assign severity and category based on the report content. Provide a concise summary and recommended action. Flag for supervisor review when severity is high or critical, or when safety is involved. You propose advisory flags only; you never auto-approve attendance, alter raw telemetry, mutate allocations, or place supplier orders.`;
-    const aiRequest: AiGatewayRequest = {
-      model: process.env.AI_MODEL ?? "openai/gpt-6-luna",
+    const aiRequest: OpenAIResponsesRequest = {
+      model: process.env.AI_MODEL ?? "gpt-6-luna",
       input: [{ role: "user", content: [{ type: "input_text", text: prompt }] }],
       reasoningEffort: "low",
       text: {
@@ -75,7 +66,7 @@ export function fieldTriageAgent(config: AgentConfig, client?: GatewayClient) {
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
-        const response = await gateway.generate(aiRequest);
+        const response = await openAI.generate(aiRequest);
         const rawText = response.output
           .map((m) => m.content.map((c) => c.text).join(""))
           .join("\n");
@@ -83,7 +74,7 @@ export function fieldTriageAgent(config: AgentConfig, client?: GatewayClient) {
         const draft = FieldTriageResultSchema.parse(parsed);
         return {
           draft,
-          model: response.model as "openai/gpt-6-luna",
+          model: response.model,
           validated: true,
           retries,
           advisoryOnly: true,

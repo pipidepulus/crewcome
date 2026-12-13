@@ -1,51 +1,46 @@
 import type {
-  AiGatewayConfig,
-  AiGatewayRequest,
-  AiGatewayResponse,
+  OpenAIResponsesClient,
+  OpenAIResponsesRequest,
+  OpenAIResponsesResponse,
   ModelName,
   ReasoningEffort,
-  AiGatewayMessage,
 } from "./types";
 
 export type {
-  AiGatewayConfig,
-  AiGatewayRequest,
-  AiGatewayResponse,
+  OpenAIResponsesClient,
+  OpenAIResponsesRequest,
+  OpenAIResponsesResponse,
   ModelName,
   ReasoningEffort,
 };
 
-const DEFAULT_MODEL = "openai/gpt-6-luna";
+const OPENAI_RESPONSES_ENDPOINT = "https://api.openai.com/v1/responses";
+const DEFAULT_MODEL = "gpt-6-luna";
 
 /**
- * Vercel AI Gateway BYOK client for the OpenAI Responses API.
- *
- * Only the `openai/gpt-6-luna` model is supported. Model switching is not
- * permitted: if output fails Zod validation after one retry, report the
- * failure instead of presenting it as a valid result (per docs/ai-and-suppliers.md).
- *
- * This client is designed to work without live credentials: when `OPENAI_API_KEY`
- * is not configured, `generate()` throws a descriptive error rather than
- * silently failing or returning fabricated output.
+ * Direct OpenAI Responses API client. Missing credentials and provider errors
+ * are surfaced rather than replaced with fabricated output.
  *
  * Human-in-the-loop is mandatory: this client only proposes drafts. It never
  * auto-approves attendance, alters raw telemetry, mutates allocations, or places
  * supplier orders.
  */
-export function aiGatewayClient(config: AiGatewayConfig) {
+export function openAIResponsesClient(): OpenAIResponsesClient {
   const apiKey = process.env.OPENAI_API_KEY;
 
-  async function generate(request: AiGatewayRequest): Promise<AiGatewayResponse> {
+  async function generate(
+    request: OpenAIResponsesRequest,
+  ): Promise<OpenAIResponsesResponse> {
     if (!apiKey) {
       throw new Error(
-        "OPENAI_API_KEY is not configured. AI Gateway requests require a live OpenAI key.",
+        "OPENAI_API_KEY is not configured. OpenAI Responses API requests require an OpenAI key.",
       );
     }
 
     const model = request.model || process.env.AI_MODEL || DEFAULT_MODEL;
 
     try {
-      const response = await fetch(`${config.baseUrl}`, {
+      const response = await fetch(OPENAI_RESPONSES_ENDPOINT, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${apiKey}`,
@@ -67,14 +62,14 @@ export function aiGatewayClient(config: AiGatewayConfig) {
 
       if (!response.ok) {
         throw new Error(
-          `AI Gateway returned ${response.status}: ${await response.text()}`,
+          `OpenAI Responses API returned ${response.status}: ${await response.text()}`,
         );
       }
 
       const data = await response.json();
 
       return {
-        model: "openai/gpt-6-luna",
+        model: data.model ?? model,
         output: (data.output ?? []).map((item: unknown) => {
           const typed = item as {
             type?: string;
@@ -101,13 +96,11 @@ export function aiGatewayClient(config: AiGatewayConfig) {
     } catch (cause) {
       throw new Error(
         cause instanceof Error
-          ? `AI Gateway request failed: ${cause.message}`
-          : "AI Gateway request failed: unknown error",
+          ? `OpenAI Responses API request failed: ${cause.message}`
+          : "OpenAI Responses API request failed: unknown error",
       );
     }
   }
 
-  return {
-    generate,
-  };
+  return { generate };
 }

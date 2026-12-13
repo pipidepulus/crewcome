@@ -1,22 +1,13 @@
-import { aiGatewayClient, type AiGatewayRequest } from "./client";
+import {
+  openAIResponsesClient,
+  type OpenAIResponsesClient,
+  type OpenAIResponsesRequest,
+} from "./client";
 import {
   AttendanceAuditResult,
   AttendanceAuditResultSchema,
-  type AgentConfig,
   type AgentResult,
 } from "./schemas";
-
-export interface GatewayClient {
-  generate(request: AiGatewayRequest): Promise<{
-    model: string;
-    output: Array<{
-      type: string;
-      role: string;
-      content: Array<{ type: string; text: string }>;
-    }>;
-    usage: { inputTokens: number; outputTokens: number };
-  }>;
-}
 
 /**
  * attendanceAuditorAgent audits labor reconciliation for a project and date.
@@ -24,8 +15,8 @@ export interface GatewayClient {
  * auto-approves attendance. Output is validated with Zod. One retry is allowed
  * before reporting failure.
  */
-export function attendanceAuditorAgent(config: AgentConfig, client?: GatewayClient) {
-  const gateway = client ?? aiGatewayClient(config);
+export function attendanceAuditorAgent(client?: OpenAIResponsesClient) {
+  const openAI = client ?? openAIResponsesClient();
 
   async function generateAudit(request: {
     projectId: string;
@@ -35,8 +26,8 @@ export function attendanceAuditorAgent(config: AgentConfig, client?: GatewayClie
     unallocatedHours: number;
   }): Promise<AgentResult<AttendanceAuditResult>> {
     const prompt = `You are an attendance audit assistant for crewcome (construction operations).\nAudit labor reconciliation for the following project and date.\n\nProject: ${request.projectId}\nDate: ${request.workDate}\nTotal approved hours: ${request.totalApprovedHours}\nTotal allocated hours: ${request.totalAllocatedHours}\nUnallocated hours: ${request.unallocatedHours}\n\nReconciliation rule: sum(approvedHours) must equal sum(allocatedPackageHours) + unallocatedHours.\nReturn ONLY a JSON object matching this schema exactly. You propose advisory flags only; you never auto-approve attendance, alter raw telemetry, or mutate allocations. If the records do not reconcile, set reconciled false and requiresHumanReview true.`;
-    const aiRequest: AiGatewayRequest = {
-      model: process.env.AI_MODEL ?? "openai/gpt-6-luna",
+    const aiRequest: OpenAIResponsesRequest = {
+      model: process.env.AI_MODEL ?? "gpt-6-luna",
       input: [{ role: "user", content: [{ type: "input_text", text: prompt }] }],
       reasoningEffort: "low",
       text: {
@@ -79,7 +70,7 @@ export function attendanceAuditorAgent(config: AgentConfig, client?: GatewayClie
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
-        const response = await gateway.generate(aiRequest);
+        const response = await openAI.generate(aiRequest);
         const rawText = response.output
           .map((m) => m.content.map((c) => c.text).join(""))
           .join("\n");
@@ -87,7 +78,7 @@ export function attendanceAuditorAgent(config: AgentConfig, client?: GatewayClie
         const draft = AttendanceAuditResultSchema.parse(parsed);
         return {
           draft,
-          model: response.model as "openai/gpt-6-luna",
+          model: response.model,
           validated: true,
           retries,
           advisoryOnly: true,

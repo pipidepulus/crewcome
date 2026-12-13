@@ -1,68 +1,67 @@
-import { aiGatewayClient, type AiGatewayRequest } from "./client";
 import {
-  MaterialQuoteDraft,
-  MaterialQuoteDraftSchema,
-  type AgentConfig,
+  openAIResponsesClient,
+  type OpenAIResponsesClient,
+  type OpenAIResponsesRequest,
+} from "./client";
+import {
+  MaterialPriceResearchSummary,
+  MaterialPriceResearchSummarySchema,
   type AgentResult,
 } from "./schemas";
+import type {
+  SupplierItemPrice,
+  SupplierPriceResult,
+} from "../integrations/us-suppliers/types";
 
-export interface GatewayClient {
-  generate(request: AiGatewayRequest): Promise<{
-    model: string;
-    output: Array<{
-      type: string;
-      role: string;
-      content: Array<{ type: string; text: string }>;
-    }>;
-    usage: { inputTokens: number; outputTokens: number };
-  }>;
+type MaterialResearchSource = Pick<
+  SupplierPriceResult,
+  "source" | "status" | "message"
+> & {
+  items: Array<Pick<SupplierItemPrice, "item" | "unit" | "kind">>;
+};
+
+interface MaterialResearchRequest {
+  query: string;
+  sources: MaterialResearchSource[];
 }
 
 /**
- * materialQuoteAgent proposes non-binding material price quotes for a work
- * package. It never places orders or manages inventory. Output is assembled
- * with json_schema strict format and validated with Zod. One retry is allowed
- * before reporting failure.
+ * materialQuoteAgent summarizes provider-sourced price research. Price values
+ * stay outside the model input and output; they are stored directly from the
+ * provider adapters. One retry is allowed before reporting validation failure.
  */
-export function materialQuoteAgent(config: AgentConfig, client?: GatewayClient) {
-  const gateway = client ?? aiGatewayClient(config);
+export function materialQuoteAgent(client?: OpenAIResponsesClient) {
+  const openAI = client ?? openAIResponsesClient();
 
-  async function generateDraft(request: {
-    workPackageId: string;
-    completedQuantity: number;
-    unit: "CY" | "SF" | "ST" | "LF" | "EA";
-    supplierSource: "estimation-pro" | "serpapi-home-depot" | "zinc-mcp";
-    notes?: string;
-  }): Promise<AgentResult<MaterialQuoteDraft>> {
-    const prompt = `You are a material quoting assistant for crewcome (construction operations).\nPropose a NON-BINDING material price draft for the following work package.\n\nWork package: ${request.workPackageId}\nCompleted quantity: ${request.completedQuantity}\nUnit: ${request.unit}\nSupplier source: ${request.supplierSource}\n${request.notes ? `Notes: ${request.notes}` : ""}\n\nReturn ONLY a JSON object matching this schema exactly. Do not place orders, do not manage inventory, do not invent prices from unavailable sources. If a price source is unavailable, report it in advisoryFlags with priceUsd 0 and isNonBinding true.`;
-    const aiRequest: AiGatewayRequest = {
-      model: process.env.AI_MODEL ?? "openai/gpt-6-luna",
+  async function generateSummary(
+    request: MaterialResearchRequest,
+  ): Promise<AgentResult<MaterialPriceResearchSummary>> {
+    const sourceOverview = request.sources.map((source) => ({
+      source: source.source,
+      status: source.status,
+      message: source.message,
+      items: source.items.map(({ item, unit, kind }) => ({ item, unit, kind })),
+    }));
+    const prompt = `You compile a concise internal, non-binding construction price-research report for Crewcome.\n\nSearch query: ${request.query}\nProvider results (prices are deliberately omitted): ${JSON.stringify(sourceOverview)}\n\nSummarize which sources returned usable item data and which sources are unavailable, pending, or not applicable. Do not calculate, infer, repeat, or invent prices. Do not claim a supplier-issued quote unless a provider result is explicitly a supplier_quote. Never place orders or manage inventory. Return only the summary and advisory flags in the requested schema.`;
+    const aiRequest: OpenAIResponsesRequest = {
+      model: process.env.AI_MODEL ?? "gpt-6-luna",
       input: [{ role: "user", content: [{ type: "input_text", text: prompt }] }],
       reasoningEffort: "low",
       text: {
         format: {
           type: "json_schema",
-          name: "material_quote_draft",
+          name: "material_price_research_summary",
           strict: true,
           schema: {
             type: "object",
             properties: {
-              workPackageId: { type: "string" },
-              completedQuantity: { type: "number" },
-              unit: { type: "string" },
-              supplierSource: { type: "string" },
-              priceUsd: { type: "number" },
-              isNonBinding: { type: "boolean" },
-              advisoryFlags: { type: "array", items: { type: "string" } },
+              summary: { type: "string" },
+              advisoryFlags: {
+                type: "array",
+                items: { type: "string" },
+              },
             },
-            required: [
-              "workPackageId",
-              "completedQuantity",
-              "unit",
-              "supplierSource",
-              "priceUsd",
-              "isNonBinding",
-            ],
+            required: ["summary", "advisoryFlags"],
             additionalProperties: false,
           },
         },
@@ -75,15 +74,15 @@ export function materialQuoteAgent(config: AgentConfig, client?: GatewayClient) 
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
-        const response = await gateway.generate(aiRequest);
+        const response = await openAI.generate(aiRequest);
         const rawText = response.output
           .map((m) => m.content.map((c) => c.text).join(""))
           .join("\n");
         const parsed = JSON.parse(rawText);
-        const draft = MaterialQuoteDraftSchema.parse(parsed);
+        const draft = MaterialPriceResearchSummarySchema.parse(parsed);
         return {
           draft,
-          model: response.model as "openai/gpt-6-luna",
+          model: response.model,
           validated: true,
           retries,
           advisoryOnly: true,
@@ -93,7 +92,7 @@ export function materialQuoteAgent(config: AgentConfig, client?: GatewayClient) 
         retries = attempt + 1;
         if (attempt === maxRetries) {
           throw new Error(
-            `materialQuoteAgent: model output failed Zod validation after ${maxRetries + 1} attempt(s). Last error: ${error instanceof Error ? error.message : String(error)}`,
+            `materialQuoteAgent: summary failed Zod validation after ${maxRetries + 1} attempt(s). Last error: ${error instanceof Error ? error.message : String(error)}`,
           );
         }
       }
@@ -104,7 +103,5 @@ export function materialQuoteAgent(config: AgentConfig, client?: GatewayClient) 
     );
   }
 
-  return {
-    generateDraft,
-  };
+  return { generateSummary };
 }

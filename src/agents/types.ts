@@ -18,7 +18,7 @@ export interface TextFormat {
   format?: JsonSchemaFormat;
 }
 
-export interface AiGatewayMessage {
+export interface OpenAIResponsesMessage {
   role: "system" | "user" | "assistant";
   content: Array<{
     type: "input_text";
@@ -26,14 +26,14 @@ export interface AiGatewayMessage {
   }>;
 }
 
-export interface AiGatewayRequest {
+export interface OpenAIResponsesRequest {
   model: ModelName;
-  input: AiGatewayMessage[];
+  input: OpenAIResponsesMessage[];
   reasoningEffort?: ReasoningEffort;
   text?: TextFormat;
 }
 
-export interface AiGatewayOutputMessage {
+export interface OpenAIResponsesOutputMessage {
   type: "message";
   role: "assistant";
   content: Array<{
@@ -42,17 +42,17 @@ export interface AiGatewayOutputMessage {
   }>;
 }
 
-export interface AiGatewayUsage {
+export interface OpenAIResponsesUsage {
   inputTokens: number;
   outputTokens: number;
 }
 
-export interface AiGatewayResponse {
+export interface OpenAIResponsesResponse {
   model: ModelName;
-  output: AiGatewayOutputMessage[];
-  usage: AiGatewayUsage;
+  output: OpenAIResponsesOutputMessage[];
+  usage: OpenAIResponsesUsage;
 }
 
-export interface AiGatewayConfig {
-  baseUrl: string;
+export interface OpenAIResponsesClient {
+  generate(request: OpenAIResponsesRequest): Promise<OpenAIResponsesResponse>;
 }
