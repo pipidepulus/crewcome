@@ -1,80 +1,52 @@
+import { withMcpSession } from "./mcp-client";
+import {
+  buildSearchArguments,
+  getMcpTool,
+} from "./mcp-client";
+import { getProviderRows, getToolPayload, mapPricedRows } from "./response-mapping";
 import type { SupplierPriceResult } from "./types";
 
-const ZINC_MCP_BASE = "https://mcp.zinc.com/mcp";
+const ZINC_MCP_ENDPOINT = "https://mcp.zinc.com/mcp";
+const ZINC_ALLOWED_TOOLS = ["search-products"] as const;
 
-/**
- * Queries Zinc Hosted MCP for US retail catalog search across The Home Depot
- * and Lowe's.
- *
- * Read-only: exposes only read/search tools (allowlisted). Never exposes order
- * tools. Never places orders or manages inventory. Does not store a supplier
- * price catalog in MongoDB; prices persist only inside confirmed `MaterialQuote`
- * snapshots.
- *
- * The MCP Streamable HTTP endpoint is keyless for read-only search per provider
- * documentation. Uses JSON-RPC 2.0 `tools/call` against the `search-products`
- * tool. When the request cannot be made, reports unavailable rather than
- * inventing prices.
- */
 export async function zincMcpSearch(input: {
   query: string;
 }): Promise<SupplierPriceResult> {
-  const rpcId = Math.floor(Math.random() * 1000000);
-
+  const checkedAt = new Date();
   try {
-    const response = await fetch(ZINC_MCP_BASE, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        accept: "application/json",
+    const payload = await withMcpSession(
+      {
+        endpoint: ZINC_MCP_ENDPOINT,
+        allowedTools: ZINC_ALLOWED_TOOLS,
       },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: rpcId,
-        method: "tools/call",
-        params: {
-          name: "search-products",
-          arguments: { query: input.query },
-        },
-      }),
-    });
-
-    if (!response.ok) {
-      return {
-        source: "zinc_mcp",
-        available: false,
-        items: [],
-        error: `Zinc MCP returned ${response.status}`,
-      };
-    }
-
-    const data = await response.json();
-    const items = (data.result?.items ?? []).map((item: unknown) => {
-      const typed = item as {
-        title?: string;
-        price?: number;
-        link?: string;
-      };
-      return {
-        item: typed.title ?? "Unknown item",
-        priceUsd: typed.price ?? 0,
-        unit: "each",
-        lastVerified: new Date(),
-        sourceUrl: typed.link,
-      };
-    });
+      async (client) => {
+        const tool = getMcpTool(await client.listTools(), "search-products");
+        const args = buildSearchArguments(tool, input.query);
+        return getToolPayload(await client.callTool(tool.name, args));
+      },
+    );
+    const items = mapPricedRows(
+      getProviderRows(payload),
+      "catalog_price",
+      checkedAt,
+    );
 
     return {
       source: "zinc_mcp",
-      available: true,
+      status: items.length ? "available" : "not-applicable",
+      checkedAt,
       items,
+      ...(!items.length
+        ? { message: "Zinc returned no USD-priced products for this search." }
+        : {}),
     };
   } catch (cause) {
     return {
       source: "zinc_mcp",
-      available: false,
+      status: "unavailable",
+      checkedAt,
       items: [],
-      error: cause instanceof Error ? cause.message : "Unknown error",
+      error: cause instanceof Error ? cause.message : "Zinc MCP request failed.",
     };
   }
 }

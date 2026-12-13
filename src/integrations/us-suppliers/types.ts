@@ -1,19 +1,37 @@
 export type SupplierSource =
-  | "estimationpro"
-  | "serpapi_home_depot"
-  | "zinc_mcp";
+  | "zinc_mcp"
+  | "cintra_supply_mcp"
+  | "ssg_mfg_mcp"
+  | "omnicost_mcp";
+
+export type SupplierResultStatus =
+  | "available"
+  | "unavailable"
+  | "not-applicable"
+  | "requires-confirmation"
+  | "pending";
+
+export type SupplierPriceKind =
+  | "catalog_price"
+  | "catalog_benchmark"
+  | "budgetary_estimate"
+  | "supplier_quote";
 
 export interface SupplierItemPrice {
   item: string;
   priceUsd: number;
   unit: string;
-  lastVerified: Date;
+  kind: SupplierPriceKind;
+  observedAt: Date;
   sourceUrl?: string;
 }
 
 export interface SupplierPriceResult {
   source: SupplierSource;
-  available: boolean;
+  status: SupplierResultStatus;
+  checkedAt: Date;
   items: SupplierItemPrice[];
+  message?: string;
   error?: string;
+  externalReference?: string;
 }
