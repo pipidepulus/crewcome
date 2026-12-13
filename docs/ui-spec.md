@@ -14,11 +14,13 @@ action to contact sales, sign in, and self-register. Use a responsive layout
 with a header, a concise hero section, role-oriented benefits, and a footer
 link to the manual.
 
-Self-registration creates an account for the existing company and
-automatically grants the registrant `admin` membership in its single
-organization after the primary email is verified. Every registrant can access all projects and administrative
-data; registration does not create a separate customer workspace. If account
-or membership setup fails, show the error and do not grant access.
+Self-registration creates an application profile in the single company after
+Clerk verifies the user's primary email. The profile stores `role: "admin"` in
+MongoDB `UserProfile`; Clerk organization membership is not used for application
+authorization. Every registrant can access all projects and administrative
+data; registration does not create a separate customer workspace. If identity
+verification or profile provisioning fails, show the error and do not grant
+access.
 
 ## 1. Office Admin Desktop CRM (`/admin/*`)
 **Target Viewport**: Desktop (`>= 1024px`, persistent left sidebar + wide workspace).
