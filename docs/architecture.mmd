@@ -7,11 +7,13 @@ flowchart TB
 
     subgraph Render["Render Standard Node (Next.js 16)"]
         PX["proxy.ts (Clerk middleware; not a role guard)"]
-        API["/api/v1/* Route Handlers"]
+        API["Current /api/* Route Handlers (registration, admin)"]
         GEO["Geo Service (Turf.js)"]
         AGT["AI Orchestrator (Responses API)"]
         US["US Supplier Adapters"]
     end
+
+    %% Planned Field API endpoints will use /api/v1; they are not implemented yet.
 
     subgraph Cloud["Managed Services"]
         CLK["Clerk (Identity)"]

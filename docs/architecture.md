@@ -2,6 +2,10 @@
 
 ## High-Level System Architecture
 
+Current Route Handlers are under `/api/register` and `/api/admin/*`. The Field
+attendance/report flow below is planned; its offline queue and `/api/v1`
+endpoints are not implemented yet.
+
 ```mermaid
 flowchart TB
     subgraph Surfaces["User Surfaces"]
@@ -12,7 +16,7 @@ flowchart TB
 
     subgraph Render["Render Standard Node (Next.js 16)"]
         PX["proxy.ts (Clerk middleware; not a role guard)"]
-        API["/api/v1/* Route Handlers"]
+        API["Current /api/* Route Handlers (registration, admin)"]
         GEO["Geo Service (Turf.js)"]
         AGT["AI Orchestrator (Responses API)"]
         US["US Supplier Adapters"]
@@ -39,15 +43,18 @@ flowchart TB
     US --> EXT
 ```
 
-## Field Mobile PWA Flow (Phones on the Jobsite)
+## Planned Field API Flow (Not Yet Implemented)
 
-Workers and supervisors access the Next.js PWA directly in Chrome (Android) or Safari (iOS) via **"Add to Home Screen"** with persistent Clerk sessions (no App Store binary needed).
+The following is a target workflow for the future Field API. Current
+registration and admin endpoints remain under `/api`; Field endpoints will use
+`/api/v1` when implemented. The PWA submission flow and offline queue shown
+here are not working code paths yet.
 
 ```mermaid
 sequenceDiagram
     actor Worker as Worker Phone (/field)
     participant PWA as PWA Client (IndexedDB + Turf.js)
-    participant API as /api/v1/attendance or /reports
+    participant API as Planned Field API (/api/v1)
     participant Geo as Geo Validator (Turf.js + 2dsphere)
     participant DB as MongoDB Atlas
 
