@@ -37,6 +37,7 @@ export interface CachedFieldShiftSnapshot {
   openShift: {
     shiftId: string;
     capturedAt: string;
+    timeZone?: string;
   } | null;
 }
 
@@ -46,6 +47,7 @@ export type PendingFieldSubmission =
       projectId: string;
       kind: "punch";
       createdAt: string;
+      queueSequence?: number;
       syncedOffline: boolean;
       payload: FieldPunchPayload;
     }
@@ -54,6 +56,7 @@ export type PendingFieldSubmission =
       projectId: string;
       kind: "report";
       createdAt: string;
+      queueSequence?: number;
       syncedOffline: boolean;
       payload: FieldProductionReportPayload;
       photoBlob?: Blob;
@@ -82,11 +85,36 @@ export class FieldQueueSyncError extends Error {
 }
 
 const DATABASE_NAME = "crewcome-field";
-const DATABASE_VERSION = 1;
+const DATABASE_VERSION = 2;
 const STORE_NAME = "pending-submissions";
 const SHIFT_STORE_NAME = "shift-snapshots";
+const QUEUE_METADATA_STORE_NAME = "queue-metadata";
+const QUEUE_SEQUENCE_KEY = "last-queue-sequence";
 
 let databasePromise: Promise<IDBDatabase> | undefined;
+
+interface QueueMetadata {
+  key: string;
+  value: number;
+}
+
+function compareQueueOrder(
+  left: PendingFieldSubmission,
+  right: PendingFieldSubmission,
+): number {
+  if (
+    left.queueSequence !== undefined &&
+    right.queueSequence !== undefined
+  ) {
+    return left.queueSequence - right.queueSequence;
+  }
+  if (left.queueSequence !== undefined) return -1;
+  if (right.queueSequence !== undefined) return 1;
+  return (
+    left.createdAt.localeCompare(right.createdAt) ||
+    left.id.localeCompare(right.id)
+  );
+}
 
 function openFieldDatabase(): Promise<IDBDatabase> {
   if (typeof indexedDB === "undefined") {
@@ -98,13 +126,43 @@ function openFieldDatabase(): Promise<IDBDatabase> {
   if (!databasePromise) {
     databasePromise = new Promise((resolve, reject) => {
       const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
-      request.onupgradeneeded = () => {
+      request.onupgradeneeded = (event) => {
         const database = request.result;
         if (!database.objectStoreNames.contains(STORE_NAME)) {
           database.createObjectStore(STORE_NAME, { keyPath: "id" });
         }
         if (!database.objectStoreNames.contains(SHIFT_STORE_NAME)) {
           database.createObjectStore(SHIFT_STORE_NAME, { keyPath: "projectId" });
+        }
+        if (!database.objectStoreNames.contains(QUEUE_METADATA_STORE_NAME)) {
+          database.createObjectStore(QUEUE_METADATA_STORE_NAME, {
+            keyPath: "key",
+          });
+        }
+        if (event.oldVersion < 2) {
+          const transaction = request.transaction;
+          if (!transaction) {
+            throw new Error("Unable to migrate the Field offline queue.");
+          }
+          const submissionsStore = transaction.objectStore(STORE_NAME);
+          const metadataStore = transaction.objectStore(
+            QUEUE_METADATA_STORE_NAME,
+          );
+          const submissionsRequest: IDBRequest<PendingFieldSubmission[]> =
+            submissionsStore.getAll();
+          submissionsRequest.onsuccess = () => {
+            const submissions = submissionsRequest.result.sort(compareQueueOrder);
+            submissions.forEach((submission, index) => {
+              submissionsStore.put({
+                ...submission,
+                queueSequence: index + 1,
+              });
+            });
+            metadataStore.put({
+              key: QUEUE_SEQUENCE_KEY,
+              value: submissions.length,
+            } satisfies QueueMetadata);
+          };
         }
       };
       request.onsuccess = () => resolve(request.result);
@@ -155,16 +213,44 @@ export function createIndexedDbFieldQueueStore(): FieldQueueStore {
         requestResult(request),
         completion,
       ]);
-      return submissions.sort((left, right) =>
-        left.createdAt.localeCompare(right.createdAt),
-      );
+      return submissions.sort(compareQueueOrder);
     },
     async put(submission) {
       const database = await openFieldDatabase();
-      const transaction = database.transaction(STORE_NAME, "readwrite");
+      const transaction = database.transaction(
+        [STORE_NAME, QUEUE_METADATA_STORE_NAME],
+        "readwrite",
+      );
       const completion = transactionResult(transaction);
-      const request = transaction.objectStore(STORE_NAME).put(submission);
-      await Promise.all([requestResult(request), completion]);
+      const submissionsStore = transaction.objectStore(STORE_NAME);
+      const metadataStore = transaction.objectStore(
+        QUEUE_METADATA_STORE_NAME,
+      );
+      const existingRequest: IDBRequest<
+        PendingFieldSubmission | undefined
+      > = submissionsStore.get(submission.id);
+      existingRequest.onsuccess = () => {
+        const existing = existingRequest.result;
+        if (existing?.queueSequence !== undefined) {
+          submissionsStore.put({
+            ...submission,
+            queueSequence: existing.queueSequence,
+          });
+          return;
+        }
+
+        const sequenceRequest: IDBRequest<QueueMetadata | undefined> =
+          metadataStore.get(QUEUE_SEQUENCE_KEY);
+        sequenceRequest.onsuccess = () => {
+          const queueSequence = (sequenceRequest.result?.value ?? 0) + 1;
+          metadataStore.put({
+            key: QUEUE_SEQUENCE_KEY,
+            value: queueSequence,
+          } satisfies QueueMetadata);
+          submissionsStore.put({ ...submission, queueSequence });
+        };
+      };
+      await completion;
     },
     async remove(id) {
       const database = await openFieldDatabase();
@@ -204,7 +290,7 @@ export async function flushFieldQueue(
 ): Promise<number> {
   const submissions = (await store.list())
     .filter((submission) => submission.projectId === projectId)
-    .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+    .sort(compareQueueOrder);
   let synchronizedCount = 0;
 
   for (const submission of submissions) {

@@ -11,6 +11,7 @@ import {
 } from "react";
 import type { ProjectPolygon } from "../../lib/models/project";
 import type { WorkPackageUnit } from "../../lib/models/work-package";
+import { formatAttendanceShiftTime } from "../../lib/attendance-time-format";
 import {
   createIndexedDbFieldQueueStore,
   FieldQueueSyncError,
@@ -22,6 +23,12 @@ import {
   type FieldPunchPayload,
   type PendingFieldSubmission,
 } from "../../lib/field-offline-queue";
+import {
+  getFieldReportDraft,
+  updateFieldReportDraft,
+  type FieldReportDraft,
+  type FieldReportDrafts,
+} from "../../lib/field-report-drafts";
 import { MAX_PRODUCTION_REPORT_PHOTO_BYTES } from "../../lib/production-report-photo-policy";
 
 export interface FieldProjectOption {
@@ -48,6 +55,7 @@ interface FieldWorkspaceProps {
 interface ShiftSummary {
   shiftId: string;
   status: "open" | "closed" | "needs_review";
+  timeZone?: string;
   checkIn?: { capturedAt: string };
 }
 
@@ -112,6 +120,9 @@ function isShiftSummary(value: unknown): value is ShiftSummary {
     value.status !== "closed" &&
     value.status !== "needs_review"
   ) {
+    return false;
+  }
+  if (value.timeZone !== undefined && typeof value.timeZone !== "string") {
     return false;
   }
   return (
@@ -296,6 +307,7 @@ function cachedStatus(
       ? {
           shiftId: snapshot.openShift.shiftId,
           status: "open",
+          timeZone: snapshot.openShift.timeZone,
           checkIn: { capturedAt: snapshot.openShift.capturedAt },
         }
       : null,
@@ -344,11 +356,12 @@ export function FieldWorkspace({
   const [punchNote, setPunchNote] = useState("");
   const [selectedPackageId, setSelectedPackageId] = useState("");
   const [completedQuantity, setCompletedQuantity] = useState("");
-  const [reportNotes, setReportNotes] = useState("");
-  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [reportDrafts, setReportDrafts] = useState<FieldReportDrafts>({});
+  const { notes: reportNotes, photoFile, aiAssisted } = getFieldReportDraft(
+    reportDrafts,
+    selectedProjectId,
+  );
   const photoInputRef = useRef<HTMLInputElement | null>(null);
-  const [aiAssisted, setAiAssisted] =
-    useState<FieldProductionReportPayload["aiAssisted"]>();
   const [quickFillOpen, setQuickFillOpen] = useState(false);
   const [quickFillNote, setQuickFillNote] = useState("");
   const [quickFillError, setQuickFillError] = useState("");
@@ -360,6 +373,15 @@ export function FieldWorkspace({
   const activeProject = projects.find(
     (project) => project.id === selectedProjectId,
   );
+  function updateProjectReportDraft(
+    projectId: string,
+    update: Partial<FieldReportDraft>,
+  ) {
+    setReportDrafts((drafts) =>
+      updateFieldReportDraft(drafts, projectId, update),
+    );
+  }
+
   const projectPackages = useMemo(
     () => packages.filter((workPackage) => workPackage.projectId === selectedProjectId),
     [packages, selectedProjectId],
@@ -369,9 +391,9 @@ export function FieldWorkspace({
   );
   const projectPendingSubmissions = useMemo(
     () =>
-      pendingSubmissions
-        .filter((submission) => submission.projectId === selectedProjectId)
-        .sort((left, right) => left.createdAt.localeCompare(right.createdAt)),
+      pendingSubmissions.filter(
+        (submission) => submission.projectId === selectedProjectId,
+      ),
     [pendingSubmissions, selectedProjectId],
   );
   const pendingPunches = projectPendingSubmissions.filter(
@@ -420,6 +442,7 @@ export function FieldWorkspace({
               capturedAt:
                 status.openShift.checkIn?.capturedAt ??
                 new Date().toISOString(),
+              timeZone: status.openShift.timeZone,
             }
           : null,
       };
@@ -631,7 +654,6 @@ export function FieldWorkspace({
     const firstPackage = projectPackages[0];
     setSelectedPackageId(firstPackage?.id ?? "");
     setCompletedQuantity("");
-    setAiAssisted(undefined);
   }, [selectedProjectId, projectPackages]);
 
   async function submitPunch(action: "clock_in" | "clock_out") {
@@ -748,10 +770,14 @@ export function FieldWorkspace({
       await queueStore.put(submission);
       await refreshPendingQueue();
       setCompletedQuantity("");
-      setReportNotes("");
-      setPhotoFile(null);
-      if (photoInputRef.current) photoInputRef.current.value = "";
-      setAiAssisted(undefined);
+      updateProjectReportDraft(activeProject.id, {
+        notes: "",
+        photoFile: null,
+        aiAssisted: undefined,
+      });
+      if (photoInputRef.current?.dataset.projectId === activeProject.id) {
+        photoInputRef.current.value = "";
+      }
       if (offline) {
         setSyncNotice(
           "Production report saved on this device and waiting for a connection.",
@@ -806,8 +832,10 @@ export function FieldWorkspace({
           "No explicit quantity was found. Enter the quantity yourself before submitting.",
         );
       }
-      setReportNotes(draft.notes);
-      setAiAssisted(draft.aiAssisted);
+      updateProjectReportDraft(activeProject.id, {
+        notes: draft.notes,
+        aiAssisted: draft.aiAssisted,
+      });
       setQuickFillOpen(false);
     } catch (error) {
       setQuickFillError(errorMessage(error));
@@ -873,6 +901,10 @@ export function FieldWorkspace({
             onChange={(event) => {
               setSelectedProjectId(event.target.value);
               setActionError("");
+              setQuickFillOpen(false);
+              setQuickFillNote("");
+              setQuickFillError("");
+              setQuickFillNotice("");
             }}
             className="mt-2 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-200"
           >
@@ -935,11 +967,13 @@ export function FieldWorkspace({
               {localClockedIn && openShift?.checkIn?.capturedAt && (
                 <p className="mt-1 text-sm text-slate-600 tabular-nums">
                   Since{" "}
-                  {formatShiftTime(
+                  {formatAttendanceShiftTime(
                     openShift.checkIn.capturedAt,
+                    openShift.timeZone,
                     activeProject.timeZone,
+                    "time",
                   )}{" "}
-                  · {activeProject.timeZone}
+                  · {openShift.timeZone ?? activeProject.timeZone}
                 </p>
               )}
               {pendingPunches.length > 0 && (
@@ -1033,7 +1067,9 @@ export function FieldWorkspace({
               onChange={(event) => {
                 setSelectedPackageId(event.target.value);
                 setCompletedQuantity("");
-                setAiAssisted(undefined);
+                updateProjectReportDraft(selectedProjectId, {
+                  aiAssisted: undefined,
+                });
               }}
               required
               disabled={projectPackages.length === 0}
@@ -1083,7 +1119,11 @@ export function FieldWorkspace({
             <textarea
               id="production-notes"
               value={reportNotes}
-              onChange={(event) => setReportNotes(event.target.value)}
+              onChange={(event) =>
+                updateProjectReportDraft(selectedProjectId, {
+                  notes: event.target.value,
+                })
+              }
               maxLength={1000}
               rows={3}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-200"
@@ -1097,13 +1137,17 @@ export function FieldWorkspace({
               Jobsite photo <span className="font-normal">(optional)</span>
             </label>
             <input
+              key={selectedProjectId}
               ref={photoInputRef}
+              data-project-id={selectedProjectId}
               id="production-photo"
               type="file"
               accept="image/*"
               capture="environment"
               onChange={(event) =>
-                setPhotoFile(event.target.files?.[0] ?? null)
+                updateProjectReportDraft(selectedProjectId, {
+                  photoFile: event.target.files?.[0] ?? null,
+                })
               }
               className="mt-1 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:font-semibold"
             />

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   createColumnHelper,
@@ -13,6 +14,7 @@ import {
   type ProjectSitePin,
   type ProjectSiteSubZone,
 } from "@/components/admin/project-site-map";
+import { formatAttendanceShiftTime } from "@/lib/attendance-time-format";
 import type { ProjectPolygon, ProjectStatus } from "@/lib/models/project";
 import type { WorkPackageUnit } from "@/lib/models/work-package";
 import {
@@ -161,6 +163,7 @@ const productionReportSchema = z.object({
   geofenceFlags: z.array(
     z.enum(["LOW_GPS_ACCURACY", "OUTSIDE_PERIMETER"]),
   ),
+  photoId: z.string().regex(/^[a-f\d]{24}$/i).optional(),
   photoUrl: z.string().optional(),
   notes: z.string().optional(),
   supervisorValidation: z.object({
@@ -1263,8 +1266,9 @@ function HoursAllocationPanel({
   );
 }
 
-function ProductionReportCard({
+export function ProductionReportCard({
   report,
+  projectId,
   workPackageName,
   timeZone,
   thresholdMeters,
@@ -1272,6 +1276,7 @@ function ProductionReportCard({
   onReview,
 }: {
   report: ProductionReport;
+  projectId: string;
   workPackageName: string;
   timeZone: string;
   thresholdMeters: number;
@@ -1299,6 +1304,10 @@ function ProductionReportCard({
     const saved = await onReview(report._id, { status: "rejected" });
     if (saved) setError("");
   }
+
+  const photoEndpoint = report.photoId
+    ? `/api/v1/projects/${encodeURIComponent(projectId)}/production-reports/photos/${encodeURIComponent(report.photoId)}`
+    : undefined;
 
   return (
     <article className="rounded-xl border border-border bg-card p-4 shadow-sm">
@@ -1341,7 +1350,27 @@ function ProductionReportCard({
         ) : null}
       </div>
 
-      {report.photoUrl ? (
+      {photoEndpoint ? (
+        <a
+          className="mt-4 block w-fit"
+          href={photoEndpoint}
+          rel="noreferrer"
+          target="_blank"
+        >
+          <Image
+            alt={`Production report photo for ${workPackageName}`}
+            className="max-h-80 max-w-full rounded-lg border border-border object-contain"
+            height={480}
+            loading="lazy"
+            src={photoEndpoint}
+            unoptimized
+            width={640}
+          />
+          <span className="mt-2 block text-sm font-medium text-primary underline-offset-4 hover:underline">
+            Open submitted photo
+          </span>
+        </a>
+      ) : report.photoUrl ? (
         <a
           className="mt-4 block w-fit text-sm font-medium text-primary underline-offset-4 hover:underline"
           href={report.photoUrl}
@@ -1854,12 +1883,19 @@ export function SupervisorJobsiteWorkspace({
                         </p>
                         <p className="mt-1 text-muted-foreground">
                           Clocked in{" "}
-                          {new Date(shift.checkIn.capturedAt).toLocaleString(
-                            "en-US",
-                            { timeZone: project.timeZone },
+                          {formatAttendanceShiftTime(
+                            shift.checkIn.capturedAt,
+                            shift.timeZone,
+                            project.timeZone,
+                            "dateTime",
                           )}
                           {shift.checkOut
-                            ? ` · clocked out ${new Date(shift.checkOut.capturedAt).toLocaleString("en-US", { timeZone: project.timeZone })}`
+                            ? ` · clocked out ${formatAttendanceShiftTime(
+                                shift.checkOut.capturedAt,
+                                shift.timeZone,
+                                project.timeZone,
+                                "dateTime",
+                              )}`
                             : ""}
                         </p>
                         {signals.length > 0 ? (
@@ -1966,6 +2002,7 @@ export function SupervisorJobsiteWorkspace({
                   <ProductionReportCard
                     key={report._id}
                     onReview={reviewProduction}
+                    projectId={project.id}
                     report={report}
                     saving={savingReportId === report._id}
                     thresholdMeters={project.gpsAccuracyThresholdMeters}

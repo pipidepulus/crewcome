@@ -48,7 +48,7 @@ function punchSubmission(
   id: string,
   createdAt: string,
   projectId = "project-a",
-): PendingFieldSubmission {
+): Extract<PendingFieldSubmission, { kind: "punch" }> {
   return {
     id,
     projectId,
@@ -73,13 +73,22 @@ function punchSubmission(
 
 describe("flushFieldQueue", () => {
   it("synchronizes one project's submissions in capture order", async () => {
-    const oldest = punchSubmission("oldest", "2026-12-13T10:00:00.000Z");
-    const newest = punchSubmission("newest", "2026-12-13T10:02:00.000Z");
-    const otherProject = punchSubmission(
-      "other-project",
-      "2026-12-13T10:01:00.000Z",
-      "project-b",
-    );
+    const oldest = {
+      ...punchSubmission("oldest", "2026-12-13T10:00:00.000Z"),
+      queueSequence: 1,
+    };
+    const newest = {
+      ...punchSubmission("newest", "2026-12-13T10:02:00.000Z"),
+      queueSequence: 3,
+    };
+    const otherProject = {
+      ...punchSubmission(
+        "other-project",
+        "2026-12-13T10:01:00.000Z",
+        "project-b",
+      ),
+      queueSequence: 2,
+    };
     const store = new MemoryQueueStore([newest, otherProject, oldest]);
     const delivered: string[] = [];
 
@@ -96,6 +105,52 @@ describe("flushFieldQueue", () => {
     expect((await store.list()).map(({ id }) => id)).toEqual([
       "other-project",
     ]);
+  });
+
+  it("keeps punch order when the device clock moves backward", async () => {
+    const clockInBase = punchSubmission(
+      "clock-in",
+      "2026-12-13T10:00:00.000Z",
+    );
+    const clockIn = {
+      ...clockInBase,
+      queueSequence: 1,
+      payload: { ...clockInBase.payload, shiftId: "shift-1" },
+    };
+    const clockOutBase = punchSubmission(
+      "clock-out",
+      "2026-12-13T09:59:00.000Z",
+    );
+    const clockOut = {
+      ...clockOutBase,
+      queueSequence: 2,
+      payload: {
+        ...clockOutBase.payload,
+        action: "clock_out" as const,
+        shiftId: "shift-1",
+      },
+    };
+    const store = new MemoryQueueStore([clockOut, clockIn]);
+    const delivered: string[] = [];
+    let shiftOpen = false;
+
+    await expect(
+      flushFieldQueue(store, "project-a", async (submission) => {
+        if (submission.kind !== "punch") {
+          throw new Error("Expected punch submission.");
+        }
+        if (submission.payload.action === "clock_in") {
+          shiftOpen = true;
+        } else if (!shiftOpen) {
+          throw new Error("No shift is open.");
+        } else {
+          shiftOpen = false;
+        }
+        delivered.push(submission.payload.action);
+      }),
+    ).resolves.toBe(2);
+
+    expect(delivered).toEqual(["clock_in", "clock_out"]);
   });
 
   it("keeps a failed submission and stops before later submissions", async () => {
