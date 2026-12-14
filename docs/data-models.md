@@ -534,6 +534,15 @@ rate. This does not change the supervisor's hour allocations. Only an admin
 may confirm or amend this distribution; record the previous and new amounts,
 admin, time, and reason.
 
+An admin may correct a stored shift's worker type, rate, or effective time only
+with a reason and the attendance record's expected update time. Apply the
+corrected shift snapshot and append its previous/updated values, admin, time,
+and reason in one atomic record update. Do not change approved hours, stored
+punch timestamps, or GPS telemetry. If the record has a confirmed cost
+consolidation, mark it `needs_review` in that same update; the admin must
+confirm a new package/unallocated split against the corrected shift-derived
+daily cost.
+
 If approved hours, applicable rates, or hour allocations change, mark any
 affected consolidation as needing admin review in the same operation. Keep
 its history, but do not present its distribution as current until reconfirmed.

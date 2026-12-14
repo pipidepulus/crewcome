@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { DailyCostConsolidationForm } from "./daily-cost-consolidation-form";
+import { HistoricalRateCorrectionForm } from "./historical-rate-correction-form";
 import { ProjectSiteMap, type ProjectSitePin } from "./project-site-map";
 import type { ProjectPolygon, ProjectStatus } from "@/lib/models/project";
 import type { WorkPackageUnit } from "@/lib/models/work-package";
@@ -456,34 +457,46 @@ export function AdminProjectWorkspace({
             <p className="mt-1 text-sm text-muted-foreground">
               Confirm an audited package and unallocated cost split for each
               approved day. Historic shifts without rate attribution cannot be
-              costed.
+              costed. Admins can correct stored shift rates with a reason;
+              confirmed cost splits then require review.
             </p>
           </div>
           <div className="space-y-3">
             {attendance
               .filter(({ approvedHours }) => approvedHours > 0)
               .map((record) => (
-                <DailyCostConsolidationForm
-                  key={record.id}
-                  projectId={project.id}
-                  recordId={record.id}
-                  workDate={record.workDate}
-                  workerLabel={
-                    record.isSupervisor
-                      ? "Assigned supervisor"
-                      : `Worker ${record.workerId}`
-                  }
-                  expectedUpdatedAt={record.updatedAt}
-                  approvedHours={record.approvedHours}
-                  shiftCost={record.shiftCost}
-                  allocations={record.allocatedPackageHours}
-                  unallocatedHours={record.unallocatedHours}
-                  workPackages={workPackages.map(({ id, name }) => ({
-                    id,
-                    name,
-                  }))}
-                  currentConsolidation={record.currentConsolidation}
-                />
+                <div key={record.id} className="space-y-3">
+                  <DailyCostConsolidationForm
+                    projectId={project.id}
+                    recordId={record.id}
+                    workDate={record.workDate}
+                    workerLabel={
+                      record.isSupervisor
+                        ? "Assigned supervisor"
+                        : `Worker ${record.workerId}`
+                    }
+                    expectedUpdatedAt={record.updatedAt}
+                    approvedHours={record.approvedHours}
+                    shiftCost={record.shiftCost}
+                    allocations={record.allocatedPackageHours}
+                    unallocatedHours={record.unallocatedHours}
+                    workPackages={workPackages.map(({ id, name }) => ({
+                      id,
+                      name,
+                    }))}
+                    currentConsolidation={record.currentConsolidation}
+                  />
+                  <HistoricalRateCorrectionForm
+                    projectId={project.id}
+                    recordId={record.id}
+                    workDate={record.workDate}
+                    workerLabel={
+                      record.isSupervisor
+                        ? "Assigned supervisor"
+                        : `Worker ${record.workerId}`
+                    }
+                  />
+                </div>
               ))}
           </div>
         </section>

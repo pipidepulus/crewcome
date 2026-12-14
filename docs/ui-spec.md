@@ -48,6 +48,12 @@ Rate changes apply to subsequent shifts, not shifts already started. Only an
 admin can correct a historical rate, with a reason and audit trail. See
 [historical costs](data-models.md#historical-costs).
 
+Expose historical rate correction from each approved day's Admin cost panel.
+The admin selects the shift, corrects its worker type, hourly rate, and
+effective time, and enters a reason. Reject stale attendance versions. Preserve
+approved hours and GPS telemetry, and require any confirmed daily cost split to
+be reviewed again after a rate correction.
+
 When a worker has shifts at different rates on the same day, the admin
 consolidates their labor cost across work packages and unallocated hours. The
 amounts must equal the daily total; this does not change supervisor-assigned
