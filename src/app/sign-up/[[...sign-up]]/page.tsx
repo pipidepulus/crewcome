@@ -36,47 +36,45 @@ function RegistrationCompletion() {
   };
 
   return (
-    <main className="max-w-md mx-auto py-12 px-4 sm:px-6 lg:px-8">
-      <Card>
-        <CardHeader>
-          <CardTitle>Complete registration</CardTitle>
-          <CardDescription>
-            Clerk verifies your primary email before this app creates your
-            admin profile in the existing company.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <p className="text-xs text-slate-500">
-              Self-registration grants the admin role in the single company.
-            </p>
-
-            {status === "error" && (
-              <p className="text-sm text-destructive">{message}</p>
-            )}
-
-            {status === "done" && (
-              <div className="space-y-2">
-                <p className="text-sm text-success">{message}</p>
-                <Link className="text-sm underline" href="/admin">
-                  Open admin workspace
-                </Link>
-              </div>
-            )}
-
-            <Button type="submit" disabled={status === "submitting" || status === "done"}>
-              {status === "submitting" ? "Completing registration…" : "Complete registration"}
-            </Button>
-          </form>
-        </CardContent>
-        <CardFooter>
-          <p className="text-xs text-slate-500 mt-2">
-            Requires a verified primary email and configured Clerk + MongoDB
-            credentials.
+    <Card>
+      <CardHeader>
+        <CardTitle>Complete registration</CardTitle>
+        <CardDescription>
+          Clerk verifies your primary email before this app creates your
+          admin profile in the existing company.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <p className="text-xs text-slate-500">
+            Self-registration grants the admin role in the single company.
           </p>
-        </CardFooter>
-      </Card>
-    </main>
+
+          {status === "error" && (
+            <p className="text-sm text-destructive">{message}</p>
+          )}
+
+          {status === "done" && (
+            <div className="space-y-2">
+              <p className="text-sm text-success">{message}</p>
+              <Link className="text-sm underline" href="/admin">
+                Open admin workspace
+              </Link>
+            </div>
+          )}
+
+          <Button type="submit" disabled={status === "submitting" || status === "done"}>
+            {status === "submitting" ? "Completing registration…" : "Complete registration"}
+          </Button>
+        </form>
+      </CardContent>
+      <CardFooter>
+        <p className="text-xs text-slate-500 mt-2">
+          Requires a verified primary email and configured Clerk + MongoDB
+          credentials.
+        </p>
+      </CardFooter>
+    </Card>
   );
 }
 
@@ -84,7 +82,7 @@ function SignUpContent() {
   const { isLoaded, isSignedIn } = useUser();
 
   if (!isLoaded) {
-    return <p className="mx-auto max-w-md py-12 px-4">Loading account...</p>;
+    return <p className="text-center">Loading account...</p>;
   }
 
   if (isSignedIn) {
@@ -92,28 +90,38 @@ function SignUpContent() {
   }
 
   return (
-    <main className="max-w-md mx-auto py-12 px-4 sm:px-6 lg:px-8">
-      <Card>
-        <CardHeader>
-          <CardTitle>Create your account</CardTitle>
-          <CardDescription>
-            Create an account with Clerk, verify your primary email, then
-            complete registration to receive admin access to the existing
-            company.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <SignUp signInUrl="/sign-in" forceRedirectUrl="/sign-up" />
-        </CardContent>
-      </Card>
-    </main>
+    <div className="space-y-6">
+      <div className="space-y-2 text-center">
+        <h1 className="text-2xl font-semibold text-slate-900">
+          Create your account
+        </h1>
+        <p className="text-sm text-slate-600">
+          Create an account with Clerk, verify your primary email, then
+          complete registration to receive admin access to the existing
+          company.
+        </p>
+      </div>
+      <div className="flex justify-center">
+        <SignUp signInUrl="/sign-in" forceRedirectUrl="/sign-up" />
+      </div>
+    </div>
   );
 }
 
 export default function SignUpPage() {
   return (
-    <Suspense fallback={<p className="mx-auto max-w-md py-12 px-4">Loading account...</p>}>
-      <SignUpContent />
-    </Suspense>
+    <main className="flex min-h-screen flex-col items-center justify-center bg-slate-50 p-6">
+      <div className="w-full max-w-lg space-y-6">
+        <Link
+          className="inline-flex text-sm text-slate-600 underline-offset-4 hover:text-slate-900 hover:underline"
+          href="/"
+        >
+          ← Back to home
+        </Link>
+        <Suspense fallback={<p className="text-center">Loading account...</p>}>
+          <SignUpContent />
+        </Suspense>
+      </div>
+    </main>
   );
 }

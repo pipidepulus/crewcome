@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,8 +9,36 @@ const clerkMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@clerk/nextjs", () => ({
-  ClerkProvider: ({ children }: { children: ReactNode }) => (
-    <div data-clerk-provider="root">{children}</div>
+  ClerkProvider: ({
+    appearance,
+    children,
+    ui,
+  }: {
+    appearance?: {
+      options?: {
+        unsafe_disableDevelopmentModeWarnings?: boolean;
+      };
+      elements?: {
+        footerItem?: {
+          display?: string;
+        };
+      };
+    };
+    children: ReactNode;
+    ui?: string;
+  }) => (
+    <div
+      data-clerk-provider="root"
+      data-clerk-ui-pinned={String(ui === "pinned-ui")}
+      data-development-mode-warnings-disabled={String(
+        appearance?.options?.unsafe_disableDevelopmentModeWarnings === true,
+      )}
+      data-clerk-branding-hidden={String(
+        appearance?.elements?.footerItem?.display === "none",
+      )}
+    >
+      {children}
+    </div>
   ),
   SignIn: ({ signUpUrl, transferable = true, forceRedirectUrl }: {
     signUpUrl: string;
@@ -31,7 +61,12 @@ vi.mock("@clerk/nextjs", () => ({
   useUser: clerkMocks.useUser,
 }));
 
+vi.mock("@clerk/ui", () => ({
+  ui: "pinned-ui",
+}));
+
 import SignInPage from "../src/app/sign-in/[[...sign-in]]/page";
+import SignInLayout from "../src/app/sign-in/layout";
 import SignUpPage from "../src/app/sign-up/[[...sign-up]]/page";
 import RootLayout from "../src/app/layout";
 
@@ -50,10 +85,21 @@ describe("authentication pages", () => {
         <span>Authentication route</span>
       </RootLayout>,
     );
+    expect(markup).toContain('data-clerk-ui-pinned="true"');
+    expect(markup).toContain('data-development-mode-warnings-disabled="true"');
+    expect(markup).toContain('data-clerk-branding-hidden="true"');
+  });
 
-    expect(markup).toContain(
-      '<div data-clerk-provider="root"><span>Authentication route</span></div>',
+  it("pins and hides Clerk branding in the sign-in layout provider", () => {
+    const markup = renderToStaticMarkup(
+      <SignInLayout>
+        <span>Sign-in route</span>
+      </SignInLayout>,
     );
+
+    expect(markup).toContain('data-clerk-ui-pinned="true"');
+    expect(markup).toContain('data-development-mode-warnings-disabled="true"');
+    expect(markup).toContain('data-clerk-branding-hidden="true"');
   });
 
   it("uses Clerk for sign-in and directs registration to the application", () => {
@@ -61,11 +107,18 @@ describe("authentication pages", () => {
     expect(markup).toContain("Clerk sign-in; registration: /sign-up");
     expect(markup).toContain("transferable: false");
     expect(markup).toContain("redirect: /access");
+    expect(markup).toContain('href="/"');
+    expect(markup).toContain("← Back to home");
+    expect(markup).toContain("max-w-lg");
   });
 
   it("uses Clerk sign-up for new accounts and returns users to registration completion", () => {
     const markup = renderToStaticMarkup(<SignUpPage />);
     expect(markup).toContain("Clerk sign-up; sign-in: /sign-in; redirect: /sign-up");
+    expect(markup).toContain('href="/"');
+    expect(markup).toContain("← Back to home");
+    expect(markup).toContain("max-w-lg");
+    expect(markup).not.toContain("rounded-xl border border-input");
   });
 
   it("shows admin registration completion to a signed-in Clerk user", () => {
@@ -78,5 +131,16 @@ describe("authentication pages", () => {
     const markup = renderToStaticMarkup(<SignUpPage />);
     expect(markup).toContain("Complete registration");
     expect(markup).toContain("verified primary email");
+    expect(markup).toContain('href="/"');
+    expect(markup).toContain("← Back to home");
+  });
+
+  it("does not use a structural CSS selector for Clerk branding", () => {
+    const globalCss = readFileSync(
+      resolve(process.cwd(), "src/app/globals.css"),
+      "utf8",
+    );
+
+    expect(globalCss).not.toContain(".cl-footer a[href*=\"clerk.com\"]");
   });
 });
