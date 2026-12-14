@@ -1,20 +1,30 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { startTransition, useEffect, useRef, useState } from "react";
 import {
   Map as MapLibreMap,
   NavigationControl,
+  ScaleControl,
+  setWorkerUrl,
   type GeoJSONSource,
   type Map as MapLibreMapType,
 } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { ensureMapLibreWorker } from "@/lib/maplibre-worker";
+import {
+  getMapErrorMessage,
+  installOpenFreeMapOfficeIconFallback,
+  observeMapResize,
+} from "@/lib/maplibre-runtime";
+import { MAP_STYLES, type MapStyleMode } from "@/lib/map-styles";
+import { MapStatusOverlay } from "@/components/map-status-overlay";
+import { MapStyleControl } from "@/components/map-style-control";
 import {
   closeProjectPolygon,
   type ProjectCoordinate,
 } from "@/lib/project-geofence";
 import type { ProjectPolygon } from "@/lib/models/project";
 
-const MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty";
 const DEFAULT_CENTER: ProjectCoordinate = [-98.5795, 39.8283];
 
 type GeofenceGeometry =
@@ -85,12 +95,22 @@ export function ProjectGeofenceEditor({
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMapType | null>(null);
+  const mapStyleRef = useRef<MapStyleMode>("map");
   const verticesRef = useRef<ProjectCoordinate[]>(getVertices(polygon));
   const onPolygonChangeRef = useRef(onPolygonChange);
   const [vertices, setVertices] = useState<ProjectCoordinate[]>(
     () => getVertices(polygon),
   );
+  const [mapStyle, setMapStyle] = useState<MapStyleMode>("map");
   const [mapReady, setMapReady] = useState(false);
+  const [mapError, setMapError] = useState<string | null>(null);
+
+  const changeMapStyle = (nextStyle: MapStyleMode) => {
+    if (mapStyleRef.current === nextStyle) return;
+    mapStyleRef.current = nextStyle;
+    setMapStyle(nextStyle);
+    mapRef.current?.setStyle(MAP_STYLES[nextStyle], { diff: false });
+  };
 
   useEffect(() => {
     onPolygonChangeRef.current = onPolygonChange;
@@ -99,51 +119,87 @@ export function ProjectGeofenceEditor({
   useEffect(() => {
     const container = containerRef.current;
     if (!container || mapRef.current) return;
+    setMapReady(false);
+    setMapError(null);
 
     const styles = getComputedStyle(container);
     const perimeterColor = styles.getPropertyValue("--chart-actual").trim();
     const vertexColor = styles.getPropertyValue("--primary").trim();
     if (!perimeterColor || !vertexColor) {
-      throw new Error("Map color tokens are not configured.");
+      startTransition(() => setMapError("Map color tokens are not configured."));
+      return;
     }
 
-    const map = new MapLibreMap({
-      container,
-      style: MAP_STYLE,
-      center: DEFAULT_CENTER,
-      zoom: 3.3,
+    ensureMapLibreWorker(setWorkerUrl);
+    let map: MapLibreMapType;
+    try {
+      map = new MapLibreMap({
+        container,
+        style: MAP_STYLES[mapStyleRef.current],
+        center: DEFAULT_CENTER,
+        zoom: 3.3,
+        trackResize: false,
+      });
+    } catch (error) {
+      const message = getMapErrorMessage(error);
+      startTransition(() => setMapError(message));
+      return;
+    }
+    mapRef.current = map;
+    const stopObservingResize = observeMapResize(map, container);
+    installOpenFreeMapOfficeIconFallback(map);
+    let disposed = false;
+    map.on("error", ({ error }) => {
+      if (!disposed) setMapError(getMapErrorMessage(error));
     });
-    map.addControl(new NavigationControl(), "top-right");
+    map.addControl(
+      new NavigationControl({ showCompass: true, showZoom: true }),
+      "top-right",
+    );
+    map.addControl(new ScaleControl({ unit: "imperial" }), "bottom-left");
+    const addMapLayers = () => {
+      if (disposed) return;
+      if (!map.getSource("project-geofence")) {
+        map.addSource("project-geofence", {
+          type: "geojson",
+          data: createDrawingData(verticesRef.current),
+        });
+      }
+      if (!map.getLayer("project-geofence-fill")) {
+        map.addLayer({
+          id: "project-geofence-fill",
+          type: "fill",
+          source: "project-geofence",
+          filter: ["==", ["geometry-type"], "Polygon"],
+          paint: { "fill-color": perimeterColor, "fill-opacity": 0.16 },
+        });
+      }
+      if (!map.getLayer("project-geofence-outline")) {
+        map.addLayer({
+          id: "project-geofence-outline",
+          type: "line",
+          source: "project-geofence",
+          paint: { "line-color": perimeterColor, "line-width": 3 },
+        });
+      }
+      if (!map.getLayer("project-geofence-vertices")) {
+        map.addLayer({
+          id: "project-geofence-vertices",
+          type: "circle",
+          source: "project-geofence",
+          filter: ["==", ["geometry-type"], "Point"],
+          paint: {
+            "circle-radius": 5,
+            "circle-color": vertexColor,
+            "circle-stroke-color": "#ffffff",
+            "circle-stroke-width": 2,
+          },
+        });
+      }
+    };
+    map.on("style.load", addMapLayers);
     map.on("load", () => {
-      map.addSource("project-geofence", {
-        type: "geojson",
-        data: createDrawingData(verticesRef.current),
-      });
-      map.addLayer({
-        id: "project-geofence-fill",
-        type: "fill",
-        source: "project-geofence",
-        filter: ["==", ["geometry-type"], "Polygon"],
-        paint: { "fill-color": perimeterColor, "fill-opacity": 0.16 },
-      });
-      map.addLayer({
-        id: "project-geofence-outline",
-        type: "line",
-        source: "project-geofence",
-        paint: { "line-color": perimeterColor, "line-width": 3 },
-      });
-      map.addLayer({
-        id: "project-geofence-vertices",
-        type: "circle",
-        source: "project-geofence",
-        filter: ["==", ["geometry-type"], "Point"],
-        paint: {
-          "circle-radius": 5,
-          "circle-color": vertexColor,
-          "circle-stroke-color": "#ffffff",
-          "circle-stroke-width": 2,
-        },
-      });
+      if (disposed) return;
       setMapReady(true);
     });
     const addVertex = (event: { lngLat: { lng: number; lat: number } }) => {
@@ -154,13 +210,13 @@ export function ProjectGeofenceEditor({
       onPolygonChangeRef.current(closeProjectPolygon(next));
     };
     map.on("click", addVertex);
-    mapRef.current = map;
 
     return () => {
+      disposed = true;
       map.off("click", addVertex);
+      stopObservingResize();
       map.remove();
       mapRef.current = null;
-      setMapReady(false);
     };
   }, []);
 
@@ -207,23 +263,20 @@ export function ProjectGeofenceEditor({
         </div>
       </div>
       <div className="mapcn-map relative h-80 overflow-hidden rounded-lg border border-border bg-muted">
-        <div
-          ref={containerRef}
-          className="absolute inset-0"
-          role="region"
-          aria-label="Project perimeter drawing map"
-        />
-        {!mapReady ? (
+        <div className="absolute inset-0">
           <div
-            className="pointer-events-none absolute inset-0 grid place-items-center bg-muted/50"
-            role="status"
-            aria-live="polite"
-          >
-            <span className="rounded-md bg-card px-3 py-2 text-xs text-muted-foreground">
-              Loading OpenFreeMap…
-            </span>
-          </div>
-        ) : null}
+            ref={containerRef}
+            style={{ width: "100%", height: "100%" }}
+            role="region"
+            aria-label="Project perimeter drawing map"
+          />
+        </div>
+        <MapStatusOverlay
+          isReady={mapReady}
+          error={mapError}
+          loadingMessage="Loading OpenFreeMap…"
+        />
+        <MapStyleControl value={mapStyle} onChange={changeMapStyle} />
       </div>
       <p className="text-xs text-muted-foreground" aria-live="polite">
         {vertices.length} boundary point{vertices.length === 1 ? "" : "s"}{" "}
