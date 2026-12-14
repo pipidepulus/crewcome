@@ -7,10 +7,15 @@ records consistent with the quantities, hours, and costs. Do not present
 synthetic values as real-world evidence.
 
 ## Interactive Map Seed (GeoJSON)
-- **Location reference**: Near Brown Shipbuilding Industrial Park, Houston, Texas,
-  at latitude `29.747968`, longitude `-95.167367` (GeoJSON order:
-  `[-95.167367, 29.747968]`). This is a reference point, not a verified
-  property boundary or an existing warehouse.
+- **Synthetic map anchor**: Latitude `29.840375`, longitude `-95.505224`
+  (GeoJSON order: `[-95.505224, 29.840375]`), in the Northwest Houston
+  industrial corridor. It remains the canonical anchor
+  for the demo geometry and sample GPS fixtures; it is not a verified facility
+  location, property boundary, or survey point.
+- **Initial map view**: Fits the synthetic perimeter and outside-perimeter
+  sample with `72px` padding and a maximum zoom of `17.2`. The `Map` /
+  `Satellite` selector switches between OpenFreeMap streets and Esri imagery;
+  navigation and imperial scale controls remain available.
 - **Warehouse footprint**: Synthetic rectangle measuring 200 ft by 200 ft
   (40,000 SF).
 - **Site Perimeter**: Synthetic perimeter enclosing the warehouse footprint and
@@ -24,17 +29,21 @@ synthetic values as real-world evidence.
   6. `zone-sprinkler` (Interior fire-protection main loop)
   7. `zone-docks` (6 loading dock bays along West apron)
   8. `zone-lighting` (Interior high-bay ceiling grid)
-- **Sample GPS Pins**: Includes seeded `ProductionReport` and `AttendanceRecord` pins demonstrating `VERIFIED_IN_ZONE` (green), `LOW_GPS_ACCURACY` (amber, e.g., `accuracyMeters: 78`), and `OUTSIDE_PERIMETER` (red, with worker justification note).
+- **Sample GPS Pins**: On the latest fixture date, `2026-11-19`, `EL01` has a
+  verified production sample, `SUP01` has an attendance sample with low GPS
+  accuracy (`accuracyMeters: 78`), and `GL02` has an outside-perimeter
+  production sample with a synthetic worker note.
 
 ### Synthetic polygons
 
-The reference point is the center of the warehouse. The footprint is aligned
-north-south and measures approximately 200 ft by 200 ft; coordinate rounding
-can introduce small differences. The site extends beyond the footprint, with
-the loading-dock zone on the west side. The wall and sprinkler zones are
-corridors represented by polygons with interior holes. Sub-zones intentionally
-overlap where their activities occupy the same space. These coordinates are
-illustrative, not surveyed boundaries.
+The synthetic footprint is centered on the map anchor and aligned north-south;
+it measures approximately 200 ft by 200 ft, with small differences possible
+from coordinate rounding. The geometry is illustrative and does not establish
+that a warehouse or property exists at that location. The site extends beyond
+the footprint, with the loading-dock zone on the west side. The wall and
+sprinkler zones are corridors represented by polygons with interior holes.
+Sub-zones intentionally overlap where their activities occupy the same space.
+These coordinates are not surveyed boundaries.
 
 Each feature's `geometry` is a GeoJSON Polygon in `[longitude, latitude]`
 order. Use the `site-perimeter` geometry for the project geofence and the
@@ -44,15 +53,15 @@ other eight geometries for the corresponding work-package sub-zones.
 {
   "type": "FeatureCollection",
   "features": [
-    {"type":"Feature","properties":{"id":"site-perimeter"},"geometry":{"type":"Polygon","coordinates":[[[-95.16790268,29.74755554],[-95.16695736,29.74755554],[-95.16695736,29.74838046],[-95.16790268,29.74838046],[-95.16790268,29.74755554]]]}},
-    {"type":"Feature","properties":{"id":"zone-grading"},"geometry":{"type":"Polygon","coordinates":[[[-95.16790268,29.74755554],[-95.16695736,29.74755554],[-95.16695736,29.74838046],[-95.16790268,29.74838046],[-95.16790268,29.74755554]]]}},
-    {"type":"Feature","properties":{"id":"zone-slab"},"geometry":{"type":"Polygon","coordinates":[[[-95.16768211,29.74769303],[-95.16705189,29.74769303],[-95.16705189,29.74824297],[-95.16768211,29.74824297],[-95.16768211,29.74769303]]]}},
-    {"type":"Feature","properties":{"id":"zone-steel"},"geometry":{"type":"Polygon","coordinates":[[[-95.16763484,29.74774802],[-95.16709916,29.74774802],[-95.16709916,29.74818798],[-95.16763484,29.74818798],[-95.16763484,29.74774802]]]}},
-    {"type":"Feature","properties":{"id":"zone-roof"},"geometry":{"type":"Polygon","coordinates":[[[-95.16768211,29.74769303],[-95.16705189,29.74769303],[-95.16705189,29.74824297],[-95.16768211,29.74824297],[-95.16768211,29.74769303]]]}},
-    {"type":"Feature","properties":{"id":"zone-walls"},"geometry":{"type":"Polygon","coordinates":[[[-95.16768211,29.74769303],[-95.16705189,29.74769303],[-95.16705189,29.74824297],[-95.16768211,29.74824297],[-95.16768211,29.74769303]],[[-95.16766635,29.74770678],[-95.16766635,29.74822922],[-95.16706765,29.74822922],[-95.16706765,29.74770678],[-95.16766635,29.74770678]]]}},
-    {"type":"Feature","properties":{"id":"zone-sprinkler"},"geometry":{"type":"Polygon","coordinates":[[[-95.16760478,29.74776051],[-95.16712922,29.74776051],[-95.16712922,29.74817549],[-95.16760478,29.74817549],[-95.16760478,29.74776051]],[[-95.1675841,29.74777855],[-95.1675841,29.74815745],[-95.1671499,29.74815745],[-95.1671499,29.74777855],[-95.1675841,29.74777855]]]}},
-    {"type":"Feature","properties":{"id":"zone-docks"},"geometry":{"type":"Polygon","coordinates":[[[-95.16783966,29.74773427],[-95.16768211,29.74773427],[-95.16768211,29.74820173],[-95.16783966,29.74820173],[-95.16783966,29.74773427]]]}},
-    {"type":"Feature","properties":{"id":"zone-lighting"},"geometry":{"type":"Polygon","coordinates":[[[-95.16761512,29.74778757],[-95.16711888,29.74778757],[-95.16711888,29.74814843],[-95.16761512,29.74814843],[-95.16761512,29.74778757]]]}}
+    {"type":"Feature","properties":{"id":"site-perimeter"},"geometry":{"type":"Polygon","coordinates":[[[-95.50575968,29.83996254],[-95.50481436,29.83996254],[-95.50481436,29.84078746],[-95.50575968,29.84078746],[-95.50575968,29.83996254]]]}},
+    {"type":"Feature","properties":{"id":"zone-grading"},"geometry":{"type":"Polygon","coordinates":[[[-95.50575968,29.83996254],[-95.50481436,29.83996254],[-95.50481436,29.84078746],[-95.50575968,29.84078746],[-95.50575968,29.83996254]]]}},
+    {"type":"Feature","properties":{"id":"zone-slab"},"geometry":{"type":"Polygon","coordinates":[[[-95.50553911,29.84010003],[-95.50490889,29.84010003],[-95.50490889,29.84064997],[-95.50553911,29.84064997],[-95.50553911,29.84010003]]]}},
+    {"type":"Feature","properties":{"id":"zone-steel"},"geometry":{"type":"Polygon","coordinates":[[[-95.50549184,29.84015502],[-95.50495616,29.84015502],[-95.50495616,29.84059498],[-95.50549184,29.84059498],[-95.50549184,29.84015502]]]}},
+    {"type":"Feature","properties":{"id":"zone-roof"},"geometry":{"type":"Polygon","coordinates":[[[-95.50553911,29.84010003],[-95.50490889,29.84010003],[-95.50490889,29.84064997],[-95.50553911,29.84064997],[-95.50553911,29.84010003]]]}},
+    {"type":"Feature","properties":{"id":"zone-walls"},"geometry":{"type":"Polygon","coordinates":[[[-95.50553911,29.84010003],[-95.50490889,29.84010003],[-95.50490889,29.84064997],[-95.50553911,29.84064997],[-95.50553911,29.84010003]],[[-95.50552335,29.84011378],[-95.50552335,29.84063622],[-95.50492465,29.84063622],[-95.50492465,29.84011378],[-95.50552335,29.84011378]]]}},
+    {"type":"Feature","properties":{"id":"zone-sprinkler"},"geometry":{"type":"Polygon","coordinates":[[[-95.50546178,29.84016751],[-95.50498622,29.84016751],[-95.50498622,29.84058249],[-95.50546178,29.84058249],[-95.50546178,29.84016751]],[[-95.5054411,29.84018555],[-95.5054411,29.84056445],[-95.5050069,29.84056445],[-95.5050069,29.84018555],[-95.5054411,29.84018555]]]}},
+    {"type":"Feature","properties":{"id":"zone-docks"},"geometry":{"type":"Polygon","coordinates":[[[-95.50569666,29.84014127],[-95.50553911,29.84014127],[-95.50553911,29.84060873],[-95.50569666,29.84060873],[-95.50569666,29.84014127]]]}},
+    {"type":"Feature","properties":{"id":"zone-lighting"},"geometry":{"type":"Polygon","coordinates":[[[-95.50547212,29.84019457],[-95.50497588,29.84019457],[-95.50497588,29.84055543],[-95.50547212,29.84055543],[-95.50547212,29.84019457]]]}}
   ]
 }
 ```
@@ -70,6 +79,26 @@ other eight geometries for the corresponding work-package sub-zones.
 | Fire sprinkler fitter | $36 |
 | Loading dock installer | $34 |
 | Electrical / lighting installer | $34 |
+
+## Synthetic Material Estimate Assumptions (USD)
+
+These are illustrative composite estimates, not current supplier prices, live
+quotes, or `MaterialQuote` snapshots. Material quantities use the matching
+work-package unit and scale with package progress; pending work consumes zero,
+partial work consumes the same fraction of its full allowance, and completed
+work uses the full quantity.
+
+| Work Package | Primary Material Assembly | Full Quantity | Illustrative Unit Estimate | Full Materials Estimate |
+|---|---|---:|---:|---:|
+| Site grading | Excavation & compacted fill | 12,000 CY | $18.00 / CY | $216,000 |
+| Concrete slab | 4,000 PSI concrete & rebar | 40,000 SF | $7.50 / SF | $300,000 |
+| Structural steel erection | Structural steel & fasteners | 240 ST | $2,800.00 / ST | $672,000 |
+| Roof installation | Metal roof panels & insulation | 42,000 SF | $6.00 / SF | $252,000 |
+| Exterior wall panels | Insulated wall panels | 24,000 SF | $8.00 / SF | $192,000 |
+| Main sprinkler piping | Schedule 40 sprinkler pipe & fittings | 8,000 LF | $12.00 / LF | $96,000 |
+| Complete loading docks | Dock levelers & bumpers | 6 EA | $12,000.00 / EA | $72,000 |
+| High-bay light fixtures | LED high-bay fixtures | 240 EA | $275.00 / EA | $66,000 |
+| **Total** | - | - | - | **$1,866,000** |
 
 ## Synthetic Personnel and Attendance
 
@@ -138,7 +167,7 @@ for the workers.
 
 ## Work Packages, Cost Mix (20% General Laborer / 80% Primary Worker), & Totals
 
-| Work Package | Planned Qty | Target LH | Actual Qty | Actual LH | Activity Window | Blended Rate | Target Cost | Actual Cost |
+| Work Package | Planned Qty | Target LH | Actual Qty | Actual LH | Activity Window | Blended Rate | Target Labor Cost | Actual Labor Cost |
 |---|---:|---:|---:|---:|---|---:|---:|---:|
 | Site grading | 12,000 CY | 480 | 12,000 CY | 480 | 2026-10-05 to 2026-10-07 | $28.40 | $13,632 | $13,632 |
 | Concrete slab | 40,000 SF | 1,600 | 40,000 SF | 1,500 | 2026-10-13 to 2026-10-16 | $30.00 | $48,000 | $45,000 |
@@ -149,6 +178,11 @@ for the workers.
 | Complete loading docks | 6 EA | 240 | 6 EA | 260 | 2026-11-09 to 2026-11-11 | $31.60 | $7,584 | $8,216 |
 | High-bay light fixtures | 240 EA | 480 | 240 EA | 480 | 2026-11-16 to 2026-11-19 | $31.60 | $15,168 | $15,168 |
 | **Total** | - | **10,100** | - | **10,140** | **+40 LH (+0.4%)** | - | **$312,824** | **$314,104** |
+
+Labor costs use the fixture's 20% general-labor / 80% primary-worker mix and
+the direct hourly rates above. Actual package hours are the sum of the daily
+synthetic approved hours; the dashboard scales each full-package estimate by
+its progress ratio.
 
 ## Daily Synthetic Actuals (Output / Approved LH)
 
@@ -162,3 +196,29 @@ for the workers.
 | Main sprinkler piping | 2026-11-09: 2,000 LF / 420 LH; 2026-11-10: 2,000 LF / 400 LH; 2026-11-11: 2,000 LF / 390 LH; 2026-11-12: 2,000 LF / 390 LH |
 | Complete loading docks | 2026-11-09: 2 EA / 90 LH; 2026-11-10: 2 EA / 80 LH; 2026-11-11: 2 EA / 90 LH |
 | High-bay light fixtures | 2026-11-16: 60 EA / 130 LH; 2026-11-17: 60 EA / 120 LH; 2026-11-18: 60 EA / 120 LH; 2026-11-19: 60 EA / 110 LH |
+
+## Executive Demo Dashboard Snapshot
+
+The `/demo` dashboard uses the latest date present in the in-memory fixture,
+`2026-11-19`, as its snapshot. It is a fixed synthetic workday, not the current
+calendar day, and the page does not load records from MongoDB.
+
+| Metric | Demo definition |
+|---|---|
+| Overall project progress | Completed packages divided by the 8 packages, by count. It is not a weighted physical-progress percentage across unlike units. |
+| Work-package progress | Sum each package's synthetic daily quantities through the snapshot date, retaining its own unit. `Completed`, `In progress`, and `Pending` are display states derived from quantity versus planned quantity, not backend `ProductionReport` validation states. |
+| Hours worked | Sum the snapshot day's approved synthetic shift durations in integer milliseconds, then display as hours. The fixture's shift values are represented in hours and reconcile with package allocations. |
+| Work-package labor estimate | Full-package labor hours are derived from daily synthetic approved hours and scaled by the package progress ratio. Labor cost is estimated from hours at the fixture's blended direct rate. |
+| Materials spent | Full material quantity and illustrative unit estimate are stored on each synthetic package. Quantity used and cost scale with package progress; values are not live purchasing data or supplier quotes. |
+| Direct cost to date | Sum of labor cost and material estimate for each work-package row, aggregated from the dashboard package array. |
+| Today's labor cost | Sum of each snapshot-day shift's approved hours multiplied by the person's synthetic worker-type rate. |
+| GPS check-ins | Count attendance-source GPS samples for the snapshot date. `validateGpsSubmission` applies the fixture's 50-meter project threshold; production samples remain visible in the GPS review table but are not counted as check-ins. |
+
+The snapshot contains 8 completed packages, 10,140 cumulative package labor
+hours, $314,104 in estimated labor cost, $1,866,000 in estimated materials,
+and $2,180,104 in direct cost to date. Its latest synthetic workday has 110
+approved hours across 12 closed shifts and $3,476 in estimated labor cost.
+The `SUP01` attendance row and the worker GPS statuses are illustrative
+fixture data; live supervisor self-punch capture is not implemented. These
+values must not be presented as live accounting, attendance, validated
+production, supplier pricing, or persisted database records.

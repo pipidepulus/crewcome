@@ -31,6 +31,26 @@ describe("synthetic warehouse fixture", () => {
     expect(new Set(syntheticDemo.workPackages.map((p) => p.unit))).toEqual(new Set(["CY", "SF", "ST", "LF", "EA"]));
   });
 
+  it("anchors the illustrative site and GPS examples at the requested location", () => {
+    expect(syntheticDemo.referencePoint).toEqual([-95.505224, 29.840375]);
+    expect(syntheticDemo.timeZone).toBe("America/Chicago");
+    expect(syntheticDemo.supervisorId).toBe("SUP01");
+
+    const perimeter = syntheticDemo.map.features.find(
+      (feature) => feature.properties.id === "site-perimeter",
+    )!.geometry.coordinates[0];
+    expect(perimeter[0]).toEqual([-95.50575968, 29.83996254]);
+    expect(perimeter[2]).toEqual([-95.50481436, 29.84078746]);
+    expect(syntheticDemo.gpsExamples[0]).toMatchObject({
+      lng: -95.505224,
+      lat: 29.840375,
+    });
+    expect(syntheticDemo.gpsExamples[2]).toMatchObject({
+      lng: -95.505224,
+      lat: 29.840907,
+    });
+  });
+
   it("maps closed, correctly ordered polygons to packages and preserves corridor holes", () => {
     const zones = syntheticDemo.map.features;
     const ids = zones.map((feature) => feature.properties.id);
@@ -40,15 +60,15 @@ describe("synthetic warehouse fixture", () => {
       for (const ring of feature.geometry.coordinates) {
         expect(ring[0]).toEqual(ring[ring.length - 1]);
         for (const [lng, lat] of ring) {
-          expect(lng).toBeGreaterThan(-95.17);
-          expect(lng).toBeLessThan(-95.16);
-          expect(lat).toBeGreaterThan(29.74);
-          expect(lat).toBeLessThan(29.75);
+          expect(lng).toBeGreaterThan(-95.51);
+          expect(lng).toBeLessThan(-95.5);
+          expect(lat).toBeGreaterThan(29.83);
+          expect(lat).toBeLessThan(29.85);
         }
       }
     }
     const slab = zones.find((f) => f.properties.id === "zone-slab")!.geometry.coordinates[0];
-    const widthFeet = (slab[1][0] - slab[0][0]) * 111320 * Math.cos(29.747968 * Math.PI / 180) * 3.28084;
+    const widthFeet = (slab[1][0] - slab[0][0]) * 111320 * Math.cos(29.840375 * Math.PI / 180) * 3.28084;
     const heightFeet = (slab[2][1] - slab[1][1]) * 110574 * 3.28084;
     expect(widthFeet * heightFeet).toBeGreaterThan(39000);
     expect(widthFeet * heightFeet).toBeLessThan(41000);
@@ -106,6 +126,7 @@ describe("synthetic warehouse fixture", () => {
   it("labels examples synthetic and includes distinct GPS review examples", () => {
     expect(syntheticDemo.kind).toBe("synthetic");
     expect(syntheticDemo.isDemoSeed).toBe(true);
+    expect(syntheticDemo.gpsAccuracyThresholdMeters).toBe(50);
     expect(syntheticDemo.gpsExamples.map((p) => p.status)).toEqual(["VERIFIED_IN_ZONE", "LOW_GPS_ACCURACY", "OUTSIDE_PERIMETER"]);
     expect(syntheticDemo.gpsExamples[1].accuracyMeters).toBeGreaterThan(50);
     expect(syntheticDemo.gpsExamples[2].workerNote).toBeTruthy();
@@ -114,5 +135,27 @@ describe("synthetic warehouse fixture", () => {
       p.lng >= perimeter[0][0] && p.lng <= perimeter[1][0] &&
       p.lat >= perimeter[0][1] && p.lat <= perimeter[2][1];
     expect(syntheticDemo.gpsExamples.map(inside)).toEqual([true, true, false]);
+  });
+
+  it("associates GPS samples with people working on the latest fixture date", () => {
+    expect(syntheticDemo.gpsExamples.map(({ personId, workDate }) => ({
+      personId,
+      workDate,
+    }))).toEqual([
+      { personId: "EL01", workDate: "2026-11-19" },
+      { personId: "SUP01", workDate: "2026-11-19" },
+      { personId: "GL02", workDate: "2026-11-19" },
+    ]);
+
+    const latestShiftPersonIds = new Set(
+      syntheticDemo.shifts
+        .filter(({ workDate }) => workDate === "2026-11-19")
+        .map(({ personId }) => personId),
+    );
+    expect(
+      syntheticDemo.gpsExamples.every(({ personId }) =>
+        latestShiftPersonIds.has(personId),
+      ),
+    ).toBe(true);
   });
 });

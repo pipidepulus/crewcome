@@ -14,6 +14,12 @@ interface WorkPackage {
   targetHours: number;
   primaryWorkerType: WorkerType;
   subZoneId: ZoneId;
+  materialEstimate: {
+    description: string;
+    quantityAtCompletion: number;
+    unit: Unit;
+    unitPriceUsd: number;
+  };
   activityWindow: { startDate: string; endDate: string };
 }
 interface Actual {
@@ -55,17 +61,17 @@ function rectangle(west: number, south: number, east: number, north: number): Po
   return [[west, south], [east, south], [east, north], [west, north], [west, south]];
 }
 
-const site = rectangle(-95.16790268, 29.74755554, -95.16695736, 29.74838046);
-const slab = rectangle(-95.16768211, 29.74769303, -95.16705189, 29.74824297);
+const site = rectangle(-95.50575968, 29.83996254, -95.50481436, 29.84078746);
+const slab = rectangle(-95.50553911, 29.84010003, -95.50490889, 29.84064997);
 const wallHole: Position[] = [
-  [-95.16766635, 29.74770678], [-95.16766635, 29.74822922],
-  [-95.16706765, 29.74822922], [-95.16706765, 29.74770678],
-  [-95.16766635, 29.74770678],
+  [-95.50552335, 29.84011378], [-95.50552335, 29.84063622],
+  [-95.50492465, 29.84063622], [-95.50492465, 29.84011378],
+  [-95.50552335, 29.84011378],
 ];
 const sprinklerHole: Position[] = [
-  [-95.1675841, 29.74777855], [-95.1675841, 29.74815745],
-  [-95.1671499, 29.74815745], [-95.1671499, 29.74777855],
-  [-95.1675841, 29.74777855],
+  [-95.5054411, 29.84018555], [-95.5054411, 29.84056445],
+  [-95.5050069, 29.84056445], [-95.5050069, 29.84018555],
+  [-95.5054411, 29.84018555],
 ];
 
 function feature(id: "site-perimeter" | ZoneId, coordinates: Position[][]): {
@@ -80,24 +86,144 @@ const map = {
     feature("site-perimeter", [site]),
     feature("zone-grading", [site]),
     feature("zone-slab", [slab]),
-    feature("zone-steel", [rectangle(-95.16763484, 29.74774802, -95.16709916, 29.74818798)]),
+    feature("zone-steel", [rectangle(-95.50549184, 29.84015502, -95.50495616, 29.84059498)]),
     feature("zone-roof", [slab]),
     feature("zone-walls", [slab, wallHole]),
-    feature("zone-sprinkler", [rectangle(-95.16760478, 29.74776051, -95.16712922, 29.74817549), sprinklerHole]),
-    feature("zone-docks", [rectangle(-95.16783966, 29.74773427, -95.16768211, 29.74820173)]),
-    feature("zone-lighting", [rectangle(-95.16761512, 29.74778757, -95.16711888, 29.74814843)]),
+    feature("zone-sprinkler", [rectangle(-95.50546178, 29.84016751, -95.50498622, 29.84058249), sprinklerHole]),
+    feature("zone-docks", [rectangle(-95.50569666, 29.84014127, -95.50553911, 29.84060873)]),
+    feature("zone-lighting", [rectangle(-95.50547212, 29.84019457, -95.50497588, 29.84055543)]),
   ],
 };
 
 const workPackages: WorkPackage[] = [
-  { id: "grading", name: "Site grading", unit: "CY", plannedQuantity: 12000, targetHours: 480, primaryWorkerType: "heavy_equipment_operator", subZoneId: "zone-grading", activityWindow: { startDate: "2026-10-05", endDate: "2026-10-07" } },
-  { id: "slab", name: "Concrete slab", unit: "SF", plannedQuantity: 40000, targetHours: 1600, primaryWorkerType: "concrete_finisher", subZoneId: "zone-slab", activityWindow: { startDate: "2026-10-13", endDate: "2026-10-16" } },
-  { id: "steel", name: "Structural steel erection", unit: "ST", plannedQuantity: 240, targetHours: 2400, primaryWorkerType: "ironworker_steel_erector", subZoneId: "zone-steel", activityWindow: { startDate: "2026-10-26", endDate: "2026-10-29" } },
-  { id: "roof", name: "Roof installation", unit: "SF", plannedQuantity: 42000, targetHours: 2100, primaryWorkerType: "roofer", subZoneId: "zone-roof", activityWindow: { startDate: "2026-11-02", endDate: "2026-11-05" } },
-  { id: "walls", name: "Exterior wall panels", unit: "SF", plannedQuantity: 24000, targetHours: 1200, primaryWorkerType: "exterior_panel_installer", subZoneId: "zone-walls", activityWindow: { startDate: "2026-11-02", endDate: "2026-11-05" } },
-  { id: "sprinkler", name: "Main sprinkler piping", unit: "LF", plannedQuantity: 8000, targetHours: 1600, primaryWorkerType: "fire_sprinkler_fitter", subZoneId: "zone-sprinkler", activityWindow: { startDate: "2026-11-09", endDate: "2026-11-12" } },
-  { id: "docks", name: "Complete loading docks", unit: "EA", plannedQuantity: 6, targetHours: 240, primaryWorkerType: "loading_dock_installer", subZoneId: "zone-docks", activityWindow: { startDate: "2026-11-09", endDate: "2026-11-11" } },
-  { id: "lighting", name: "High-bay light fixtures", unit: "EA", plannedQuantity: 240, targetHours: 480, primaryWorkerType: "electrical_lighting_installer", subZoneId: "zone-lighting", activityWindow: { startDate: "2026-11-16", endDate: "2026-11-19" } },
+  {
+    id: "grading",
+    name: "Site grading",
+    unit: "CY",
+    plannedQuantity: 12000,
+    targetHours: 480,
+    primaryWorkerType: "heavy_equipment_operator",
+    subZoneId: "zone-grading",
+    materialEstimate: {
+      description: "Excavation & compacted fill",
+      quantityAtCompletion: 12000,
+      unit: "CY",
+      unitPriceUsd: 18,
+    },
+    activityWindow: { startDate: "2026-10-05", endDate: "2026-10-07" },
+  },
+  {
+    id: "slab",
+    name: "Concrete slab",
+    unit: "SF",
+    plannedQuantity: 40000,
+    targetHours: 1600,
+    primaryWorkerType: "concrete_finisher",
+    subZoneId: "zone-slab",
+    materialEstimate: {
+      description: "4,000 PSI concrete & rebar",
+      quantityAtCompletion: 40000,
+      unit: "SF",
+      unitPriceUsd: 7.5,
+    },
+    activityWindow: { startDate: "2026-10-13", endDate: "2026-10-16" },
+  },
+  {
+    id: "steel",
+    name: "Structural steel erection",
+    unit: "ST",
+    plannedQuantity: 240,
+    targetHours: 2400,
+    primaryWorkerType: "ironworker_steel_erector",
+    subZoneId: "zone-steel",
+    materialEstimate: {
+      description: "Structural steel & fasteners",
+      quantityAtCompletion: 240,
+      unit: "ST",
+      unitPriceUsd: 2800,
+    },
+    activityWindow: { startDate: "2026-10-26", endDate: "2026-10-29" },
+  },
+  {
+    id: "roof",
+    name: "Roof installation",
+    unit: "SF",
+    plannedQuantity: 42000,
+    targetHours: 2100,
+    primaryWorkerType: "roofer",
+    subZoneId: "zone-roof",
+    materialEstimate: {
+      description: "Metal roof panels & insulation",
+      quantityAtCompletion: 42000,
+      unit: "SF",
+      unitPriceUsd: 6,
+    },
+    activityWindow: { startDate: "2026-11-02", endDate: "2026-11-05" },
+  },
+  {
+    id: "walls",
+    name: "Exterior wall panels",
+    unit: "SF",
+    plannedQuantity: 24000,
+    targetHours: 1200,
+    primaryWorkerType: "exterior_panel_installer",
+    subZoneId: "zone-walls",
+    materialEstimate: {
+      description: "Insulated wall panels",
+      quantityAtCompletion: 24000,
+      unit: "SF",
+      unitPriceUsd: 8,
+    },
+    activityWindow: { startDate: "2026-11-02", endDate: "2026-11-05" },
+  },
+  {
+    id: "sprinkler",
+    name: "Main sprinkler piping",
+    unit: "LF",
+    plannedQuantity: 8000,
+    targetHours: 1600,
+    primaryWorkerType: "fire_sprinkler_fitter",
+    subZoneId: "zone-sprinkler",
+    materialEstimate: {
+      description: "Schedule 40 sprinkler pipe & fittings",
+      quantityAtCompletion: 8000,
+      unit: "LF",
+      unitPriceUsd: 12,
+    },
+    activityWindow: { startDate: "2026-11-09", endDate: "2026-11-12" },
+  },
+  {
+    id: "docks",
+    name: "Complete loading docks",
+    unit: "EA",
+    plannedQuantity: 6,
+    targetHours: 240,
+    primaryWorkerType: "loading_dock_installer",
+    subZoneId: "zone-docks",
+    materialEstimate: {
+      description: "Dock levelers & bumpers",
+      quantityAtCompletion: 6,
+      unit: "EA",
+      unitPriceUsd: 12000,
+    },
+    activityWindow: { startDate: "2026-11-09", endDate: "2026-11-11" },
+  },
+  {
+    id: "lighting",
+    name: "High-bay light fixtures",
+    unit: "EA",
+    plannedQuantity: 240,
+    targetHours: 480,
+    primaryWorkerType: "electrical_lighting_installer",
+    subZoneId: "zone-lighting",
+    materialEstimate: {
+      description: "LED high-bay fixtures",
+      quantityAtCompletion: 240,
+      unit: "EA",
+      unitPriceUsd: 275,
+    },
+    activityWindow: { startDate: "2026-11-16", endDate: "2026-11-19" },
+  },
 ];
 
 const dailyRows: [string, string, number, number][] = [
@@ -194,8 +320,9 @@ export const syntheticDemo = {
   isDemoSeed: true as const,
   name: "Synthetic 40,000 SF Distribution Warehouse",
   timeZone: "America/Chicago",
-  referencePoint: [-95.167367, 29.747968] as Position,
+  referencePoint: [-95.505224, 29.840375] as Position,
   supervisorId: "SUP01",
+  gpsAccuracyThresholdMeters: 50,
   assignedWorkerIds: roster.filter((p) => p.role === "worker").map((p) => p.id),
   rates,
   ratesEffectiveAt: "2026-10-01T05:00:00.000Z",
@@ -205,8 +332,8 @@ export const syntheticDemo = {
   roster,
   shifts: createShifts(),
   gpsExamples: [
-    { source: "production" as const, lat: 29.747968, lng: -95.167367, accuracyMeters: 10, status: "VERIFIED_IN_ZONE" as const },
-    { source: "attendance" as const, lat: 29.747968, lng: -95.167367, accuracyMeters: 78, status: "LOW_GPS_ACCURACY" as const },
-    { source: "production" as const, lat: 29.7485, lng: -95.167367, accuracyMeters: 10, status: "OUTSIDE_PERIMETER" as const, workerNote: "Synthetic delivery staging outside the perimeter." },
+    { source: "production" as const, personId: "EL01", workDate: "2026-11-19", lat: 29.840375, lng: -95.505224, accuracyMeters: 10, status: "VERIFIED_IN_ZONE" as const },
+    { source: "attendance" as const, personId: "SUP01", workDate: "2026-11-19", lat: 29.840375, lng: -95.505224, accuracyMeters: 78, status: "LOW_GPS_ACCURACY" as const },
+    { source: "production" as const, personId: "GL02", workDate: "2026-11-19", lat: 29.840907, lng: -95.505224, accuracyMeters: 10, status: "OUTSIDE_PERIMETER" as const, workerNote: "Synthetic delivery staging outside the perimeter." },
   ],
 };
