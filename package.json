@@ -2,9 +2,13 @@
   "name": "crewcome",
   "version": "0.1.0",
   "private": true,
-  "engines": { "node": ">=20.9.0 <23" },
+  "engines": {
+    "node": ">=20.9.0 <23"
+  },
   "scripts": {
+    "predev": "node scripts/copy-maplibre-worker.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/copy-maplibre-worker.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
@@ -13,6 +17,7 @@
   },
   "dependencies": {
     "@clerk/nextjs": "^7.12.4",
+    "@clerk/ui": "^1.47.5",
     "@radix-ui/react-checkbox": "^1.4.4",
     "@radix-ui/react-slot": "^1.5.3",
     "@tanstack/react-table": "^9.3.1",
