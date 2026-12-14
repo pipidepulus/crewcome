@@ -29,4 +29,30 @@ describe("Clerk proxy routing", () => {
       false,
     );
   });
+
+  it.each([
+    "/manifest.json",
+    "/manifest.webmanifest",
+    "/sw.js",
+    "/icons/app.png",
+    "/icons/app.svg",
+    "/icons/app.webp",
+    "/icons/app.ico",
+    "/styles.css",
+    "/app.js",
+  ])("skips static PWA asset %s", (url) => {
+    expect(unstable_doesMiddlewareMatch({ config, nextConfig: {}, url })).toBe(
+      false,
+    );
+  });
+
+  it("keeps API routes matched when their paths have static asset extensions", () => {
+    expect(
+      unstable_doesMiddlewareMatch({
+        config,
+        nextConfig: {},
+        url: "/api/v1/projects/photo.png",
+      }),
+    ).toBe(true);
+  });
 });
