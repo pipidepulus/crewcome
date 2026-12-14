@@ -33,6 +33,7 @@ type AttendanceRecordForMapping = Pick<
   | "updatedAt"
   | "attendanceAuditTrail"
   | "laborCostConsolidation"
+  | "shiftLaborAttributions"
 > & { _id: Types.ObjectId | string };
 
 function toDailyAttendanceRecord(
@@ -51,6 +52,7 @@ function toDailyAttendanceRecord(
     approvedAt: document.approvedAt,
     updatedAt: document.updatedAt,
     attendanceAuditTrail: document.attendanceAuditTrail ?? [],
+    shiftLaborAttributions: document.shiftLaborAttributions ?? [],
     hasLaborCostConsolidation: Boolean(document.laborCostConsolidation),
   };
 }
@@ -108,7 +110,7 @@ export async function PATCH(
             projectId,
           })
             .select(
-              "_id projectId workerId workDate reviewStatus approvedHours approvedBy approvedAt allocatedPackageHours unallocatedHours attendanceAuditTrail laborCostConsolidation updatedAt",
+              "_id projectId workerId workDate reviewStatus approvedHours approvedBy approvedAt allocatedPackageHours unallocatedHours attendanceAuditTrail laborCostConsolidation updatedAt shiftLaborAttributions",
             )
             .session(session)
             .lean();
@@ -150,6 +152,9 @@ export async function PATCH(
                 allocatedPackageHours: change.allocatedPackageHours,
                 unallocatedHours: change.unallocatedHours,
                 reviewStatus: change.reviewStatus,
+                ...(change.shiftLaborAttributions !== undefined && {
+                  shiftLaborAttributions: change.shiftLaborAttributions,
+                }),
                 ...(change.approvedBy !== undefined && {
                   approvedBy: change.approvedBy,
                 }),
@@ -185,6 +190,9 @@ export async function PATCH(
                 approvedHours: parsedInput.approvedHoursMs,
                 ...(parsedInput.allocations && {
                   allocations: parsedInput.allocations,
+                }),
+                ...(parsedInput.shiftApprovedHours && {
+                  shiftApprovedHours: parsedInput.shiftApprovedHours,
                 }),
               }
             : parsedInput.action === "allocation"

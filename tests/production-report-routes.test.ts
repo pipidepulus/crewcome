@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   productionReportFind: vi.fn(),
   productionReportFindOne: vi.fn(),
   productionReportFindOneAndUpdate: vi.fn(),
+  findReportPhoto: vi.fn(),
   repository: {},
 }));
 
@@ -43,6 +44,11 @@ vi.mock("../src/lib/models/production-report", () => ({
     findOne: mocks.productionReportFindOne,
     findOneAndUpdate: mocks.productionReportFindOneAndUpdate,
   },
+}));
+
+vi.mock("../src/lib/production-report-photo-storage", () => ({
+  findProductionReportPhoto: mocks.findReportPhoto,
+  MAX_PRODUCTION_REPORT_PHOTO_BYTES: 1_048_576,
 }));
 
 import {
@@ -124,6 +130,26 @@ const baseReportInput = {
     deviceCapturedAt: "2026-04-05T10:15:00.000Z",
   },
 };
+const clientSubmissionId = "22222222-2222-4222-8222-222222222222";
+
+function existingSubmission(overrides: Record<string, unknown> = {}) {
+  return {
+    _id: reportId,
+    projectId,
+    submittedByUserId: workerProfile.id,
+    clientSubmissionId,
+    workPackageId: packageId,
+    workDate: baseReportInput.workDate,
+    completedQuantity: baseReportInput.completedQuantity,
+    gps: {
+      lat: baseReportInput.gps.lat,
+      lng: baseReportInput.gps.lng,
+      accuracyMeters: baseReportInput.gps.accuracyMeters,
+      deviceCapturedAt: new Date(baseReportInput.gps.deviceCapturedAt),
+    },
+    ...overrides,
+  };
+}
 
 describe("production report routes", () => {
   beforeEach(() => {
@@ -143,6 +169,7 @@ describe("production report routes", () => {
       ...input,
     }));
     mocks.productionReportFind.mockReturnValue(listQuery([]));
+    mocks.findReportPhoto.mockResolvedValue({ length: 512 });
     mocks.productionReportFindOne.mockReturnValue(
       leanResult({
         _id: reportId,
@@ -186,6 +213,7 @@ describe("production report routes", () => {
       _id: packageId,
       projectId,
     });
+
     expect(mocks.productionReportCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         projectId,
@@ -208,6 +236,104 @@ describe("production report routes", () => {
         }),
       }),
     );
+  });
+
+  it("accepts a stable client submission ID for offline-safe retries", async () => {
+    mocks.productionReportFindOne.mockReturnValue(leanResult(null));
+
+    const response = await POST(
+      jsonRequest("POST", {
+        ...baseReportInput,
+        clientSubmissionId,
+      }),
+      routeParams(),
+    );
+
+    expect(response.status).toBe(201);
+    expect(mocks.productionReportCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ clientSubmissionId }),
+    );
+  });
+
+  it("attaches only a worker-owned project photo to a production report", async () => {
+    const photoId = "eeeeeeeeeeeeeeeeeeeeeeee";
+    mocks.productionReportFindOne.mockReturnValue(leanResult(null));
+
+    const response = await POST(
+      jsonRequest("POST", {
+        ...baseReportInput,
+        clientSubmissionId,
+        photoId,
+      }),
+      routeParams(),
+    );
+
+    expect(response.status).toBe(201);
+    expect(mocks.findReportPhoto).toHaveBeenCalledWith({
+      photoId: expect.objectContaining({ _bsontype: "ObjectId" }),
+      projectId,
+      submittedByUserId: workerProfile.id,
+    });
+    expect(mocks.productionReportCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ photoId }),
+    );
+  });
+
+  it("rejects a photo that is unavailable to the submitting worker", async () => {
+    mocks.productionReportFindOne.mockReturnValue(leanResult(null));
+    mocks.findReportPhoto.mockResolvedValue(null);
+
+    const response = await POST(
+      jsonRequest("POST", {
+        ...baseReportInput,
+        clientSubmissionId,
+        photoId: "eeeeeeeeeeeeeeeeeeeeeeee",
+      }),
+      routeParams(),
+    );
+
+    expect(response.status).toBe(404);
+    expect(mocks.productionReportCreate).not.toHaveBeenCalled();
+  });
+
+  it("returns an existing report for an exact retry without creating a duplicate", async () => {
+    mocks.productionReportFindOne.mockReturnValue(
+      leanResult(existingSubmission()),
+    );
+
+    const response = await POST(
+      jsonRequest("POST", {
+        ...baseReportInput,
+        clientSubmissionId,
+      }),
+      routeParams(),
+    );
+
+    expect(response.status).toBe(200);
+    expect(mocks.productionReportFindOne).toHaveBeenCalledWith({
+      projectId,
+      submittedByUserId: workerProfile.id,
+      clientSubmissionId,
+    });
+    expect(mocks.productionReportCreate).not.toHaveBeenCalled();
+  });
+
+  it("rejects reuse of a client submission ID with different report data", async () => {
+    mocks.productionReportFindOne.mockReturnValue(
+      leanResult(existingSubmission()),
+    );
+
+    const response = await POST(
+      jsonRequest("POST", {
+        ...baseReportInput,
+        clientSubmissionId,
+        completedQuantity: 13,
+      }),
+      routeParams(),
+    );
+
+    expect(response.status).toBe(409);
+    expect(mocks.productionReportCreate).not.toHaveBeenCalled();
   });
 
   it("accepts and records low-accuracy and outside-perimeter flags together", async () => {

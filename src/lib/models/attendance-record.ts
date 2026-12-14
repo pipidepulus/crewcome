@@ -10,6 +10,29 @@ export interface ShiftLaborAttribution {
   shiftStartedAt: Date;
 }
 
+export interface AttendanceGpsFlag {
+  shiftId?: string;
+  action?: "clock_in" | "clock_out";
+  lowAccuracy: boolean;
+  outsidePerimeter: boolean;
+  lat: number;
+  lng: number;
+  accuracyMeters: number;
+  deviceCapturedAt: Date;
+}
+
+export interface AttendanceClockReviewSignal {
+  shiftId?: string;
+  action?: "clock_in" | "clock_out";
+  type:
+    | "CLOCK_OFFSET"
+    | "FUTURE_PUNCH"
+    | "CHECKOUT_BEFORE_CHECKIN"
+    | "TIME_ZONE_UNRESOLVED";
+  detectedAt: Date;
+  offsetRangeMs?: { minimum: number; maximum: number };
+}
+
 export type AttendanceReviewStatus = "pending" | "approved" | "rejected";
 
 export interface AttendanceAuditSnapshot {
@@ -20,6 +43,7 @@ export interface AttendanceAuditSnapshot {
     durationMs: number;
   }>;
   unallocatedHours: number;
+  shiftApprovedHours?: Array<{ shiftId: string; approvedHoursMs: number }>;
 }
 
 export interface AttendanceAuditEntry {
@@ -50,14 +74,8 @@ export interface AttendanceRecordDocument extends Document {
   unallocatedHours: number; // milliseconds
   attendanceAuditTrail?: AttendanceAuditEntry[];
   rawPunchPreserved: boolean; // true if raw punch/telemetry was not overwritten
-  gpsFlags?: Array<{
-    lowAccuracy: boolean;
-    outsidePerimeter: boolean;
-    lat: number;
-    lng: number;
-    accuracyMeters: number;
-    deviceCapturedAt: Date;
-  }>;
+  gpsFlags?: AttendanceGpsFlag[];
+  clockReviewSignals: AttendanceClockReviewSignal[];
   laborCostConsolidation?: {
     status: "confirmed" | "needs_review";
     current: {
@@ -149,6 +167,12 @@ const attendanceRecordSchema = new Schema<AttendanceRecordDocument>(
                 },
               ],
               unallocatedHours: { type: Number, required: true, min: 0 },
+              shiftApprovedHours: [
+                {
+                  shiftId: { type: String, required: true },
+                  approvedHoursMs: { type: Number, required: true, min: 0 },
+                },
+              ],
             },
             updated: {
               reviewStatus: {
@@ -164,6 +188,12 @@ const attendanceRecordSchema = new Schema<AttendanceRecordDocument>(
                 },
               ],
               unallocatedHours: { type: Number, required: true, min: 0 },
+              shiftApprovedHours: [
+                {
+                  shiftId: { type: String, required: true },
+                  approvedHoursMs: { type: Number, required: true, min: 0 },
+                },
+              ],
             },
           },
           { _id: false },
@@ -201,6 +231,8 @@ const attendanceRecordSchema = new Schema<AttendanceRecordDocument>(
     rawPunchPreserved: { type: Boolean, required: true, default: true },
     gpsFlags: [
       {
+        shiftId: { type: String },
+        action: { type: String, enum: ["clock_in", "clock_out"] },
         lowAccuracy: { type: Boolean, required: true },
         outsidePerimeter: { type: Boolean, required: true },
         lat: { type: Number, required: true },
@@ -209,6 +241,30 @@ const attendanceRecordSchema = new Schema<AttendanceRecordDocument>(
         deviceCapturedAt: { type: Date, required: true },
       },
     ],
+    clockReviewSignals: {
+      type: [
+      {
+        shiftId: { type: String },
+        action: { type: String, enum: ["clock_in", "clock_out"] },
+        type: {
+          type: String,
+          required: true,
+          enum: [
+            "CLOCK_OFFSET",
+            "FUTURE_PUNCH",
+            "CHECKOUT_BEFORE_CHECKIN",
+            "TIME_ZONE_UNRESOLVED",
+          ],
+        },
+        detectedAt: { type: Date, required: true },
+        offsetRangeMs: {
+          minimum: { type: Number },
+          maximum: { type: Number },
+        },
+      },
+      ],
+      default: [],
+    },
     laborCostConsolidation: {
       status: { type: String, enum: ["confirmed", "needs_review"] },
       current: {

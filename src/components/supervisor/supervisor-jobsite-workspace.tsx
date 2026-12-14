@@ -30,11 +30,17 @@ const allocationSchema = z.object({
   durationMs: z.number().int().nonnegative(),
 });
 
+const shiftApprovedHoursSchema = z.object({
+  shiftId: z.string().uuid(),
+  approvedHoursMs: z.number().int().safe().nonnegative(),
+});
+
 const attendanceSnapshotSchema = z.object({
   reviewStatus: z.enum(["pending", "approved", "rejected"]),
   approvedHours: z.number(),
   allocatedPackageHours: z.array(allocationSchema),
   unallocatedHours: z.number(),
+  shiftApprovedHours: z.array(shiftApprovedHoursSchema).optional(),
 });
 
 const attendanceAuditEntrySchema = z.object({
@@ -59,6 +65,16 @@ const attendanceRecordSchema = z.object({
   approvedBy: z.string().optional(),
   approvedAt: z.string().optional(),
   allocatedPackageHours: z.array(allocationSchema),
+  shiftLaborAttributions: z.array(
+    z.object({
+      shiftId: z.string().uuid(),
+      approvedHoursMs: z.number().int().safe().nonnegative(),
+      workerType: z.string(),
+      rateUsd: z.number().positive(),
+      rateEffectiveAt: z.string(),
+      shiftStartedAt: z.string(),
+    }),
+  ),
   unallocatedHours: z.number().int().nonnegative(),
   gpsFlags: z.array(
     z.object({
@@ -70,12 +86,54 @@ const attendanceRecordSchema = z.object({
       deviceCapturedAt: z.string(),
     }),
   ),
+  clockReviewSignals: z.array(
+    z.object({
+      shiftId: z.string().optional(),
+      action: z.enum(["clock_in", "clock_out"]).optional(),
+      type: z.enum([
+        "CLOCK_OFFSET",
+        "FUTURE_PUNCH",
+        "CHECKOUT_BEFORE_CHECKIN",
+        "TIME_ZONE_UNRESOLVED",
+      ]),
+      detectedAt: z.string(),
+      offsetRangeMs: z
+        .object({ minimum: z.number(), maximum: z.number() })
+        .optional(),
+    }),
+  ),
   attendanceAuditTrail: z.array(attendanceAuditEntrySchema),
+  updatedAt: z.string(),
+});
+
+const shiftReviewEventSchema = z.object({
+  capturedAt: z.string(),
+  clockReviewSignals: z.array(
+    z.object({
+      type: z.enum([
+        "CLOCK_OFFSET",
+        "FUTURE_PUNCH",
+        "CHECKOUT_BEFORE_CHECKIN",
+        "TIME_ZONE_UNRESOLVED",
+      ]),
+      detectedAt: z.string(),
+    }),
+  ),
+});
+
+const reviewShiftSchema = z.object({
+  shiftId: z.string().uuid(),
+  workerId: z.string(),
+  status: z.literal("needs_review"),
+  timeZone: z.string().optional(),
+  checkIn: shiftReviewEventSchema,
+  checkOut: shiftReviewEventSchema.optional(),
   updatedAt: z.string(),
 });
 
 const attendancePageSchema = z.object({
   records: z.array(attendanceRecordSchema),
+  reviewShifts: z.array(reviewShiftSchema).default([]),
   hasMore: z.boolean(),
   nextCursor: z.string().nullable(),
 });
@@ -119,6 +177,7 @@ const productionPageSchema = z.object({
 });
 
 type AttendanceRecord = z.infer<typeof attendanceRecordSchema>;
+type ReviewShift = z.infer<typeof reviewShiftSchema>;
 type ProductionReport = z.infer<typeof productionReportSchema>;
 type PackageAllocation = z.infer<typeof allocationSchema>;
 
@@ -145,6 +204,10 @@ type AttendanceChange =
       action: "approval";
       expectedUpdatedAt: string;
       approvedHoursMs: number;
+      shiftApprovedHours?: Array<{
+        shiftId: string;
+        approvedHoursMs: number;
+      }>;
       allocations?: PackageAllocation[];
       reason: string;
     }
@@ -246,6 +309,20 @@ function formatHours(milliseconds: number): string {
   return `${value || "0"} LH`;
 }
 
+function formatShiftApprovals(
+  approvals:
+    | readonly { shiftId: string; approvedHoursMs: number }[]
+    | undefined,
+): string {
+  if (!approvals?.length) return "none";
+  return approvals
+    .map(
+      ({ shiftId, approvedHoursMs }) =>
+        `${shiftId.slice(0, 8)}: ${formatHours(approvedHoursMs)}`,
+    )
+    .join(", ");
+}
+
 function workerLabel(workerId: string): string {
   return `Worker profile · ${workerId}`;
 }
@@ -259,10 +336,12 @@ function statusLabel(status: GpsDisplayStatus): string {
 async function fetchAllAttendance(
   projectId: string,
   workDate: string,
-): Promise<AttendanceRecord[]> {
+): Promise<{ records: AttendanceRecord[]; reviewShifts: ReviewShift[] }> {
   const records: AttendanceRecord[] = [];
+  let reviewShifts: ReviewShift[] = [];
   let cursor: string | null = null;
   let hasMore = true;
+  let firstPage = true;
 
   while (hasMore) {
     const query = new URLSearchParams({ workDate, limit: "100" });
@@ -275,6 +354,10 @@ async function fetchAllAttendance(
       throw new Error("The attendance response did not match the expected format.");
     }
     records.push(...page.data.records);
+    if (firstPage) {
+      reviewShifts = page.data.reviewShifts;
+      firstPage = false;
+    }
     hasMore = page.data.hasMore;
     cursor = page.data.nextCursor;
     if (hasMore && !cursor) {
@@ -282,7 +365,7 @@ async function fetchAllAttendance(
     }
   }
 
-  return records;
+  return { records, reviewShifts };
 }
 
 async function fetchAllProductionReports(
@@ -454,6 +537,16 @@ function AttendanceReviewCard({
   const [approvedHours, setApprovedHours] = useState(
     String(record.approvedHours / 3_600_000),
   );
+  const [shiftApprovedHours, setShiftApprovedHours] = useState<
+    Record<string, string>
+  >(() =>
+    Object.fromEntries(
+      record.shiftLaborAttributions.map(({ shiftId, approvedHoursMs }) => [
+        shiftId,
+        String(approvedHoursMs / 3_600_000),
+      ]),
+    ),
+  );
   const [allocationHours, setAllocationHours] = useState<
     Record<string, string>
   >(() =>
@@ -516,10 +609,40 @@ function AttendanceReviewCard({
       }
       return;
     }
+    let shiftApprovals:
+      | Array<{ shiftId: string; approvedHoursMs: number }>
+      | undefined;
+    if (record.shiftLaborAttributions.length > 1) {
+      shiftApprovals = [];
+      for (const { shiftId } of record.shiftLaborAttributions) {
+        const approvedHoursMs = hoursToMilliseconds(
+          shiftApprovedHours[shiftId] ?? "",
+        );
+        if (approvedHoursMs === null) {
+          setError("Enter non-negative approved hours for every shift.");
+          return;
+        }
+        shiftApprovals.push({ shiftId, approvedHoursMs });
+      }
+      const shiftTotal = shiftApprovals.reduce(
+        (total, attribution) => total + attribution.approvedHoursMs,
+        0,
+      );
+      if (
+        !Number.isSafeInteger(shiftTotal) ||
+        shiftTotal !== change.approvedHoursMs
+      ) {
+        setError(
+          "Approved hours for all shifts must sum exactly to daily approved hours.",
+        );
+        return;
+      }
+    }
     const saved = await onSave(record.id, {
       action: "approval",
       expectedUpdatedAt: record.updatedAt,
       approvedHoursMs: change.approvedHoursMs,
+      ...(shiftApprovals && { shiftApprovedHours: shiftApprovals }),
       ...(change.allocations !== undefined && {
         allocations: change.allocations,
       }),
@@ -607,7 +730,46 @@ function AttendanceReviewCard({
           flags={record.gpsFlags}
           thresholdMeters={thresholdMeters}
         />
+        {record.clockReviewSignals.length > 0 ? (
+          <div className="mt-3 border-t border-border pt-3">
+            <p className="text-sm font-medium">Clock review signals</p>
+            <ul className="mt-1 space-y-1 text-sm text-amber-900">
+              {record.clockReviewSignals.map((signal, index) => (
+                <li key={`${signal.type}:${signal.detectedAt}:${index}`}>
+                  {signal.type.replaceAll("_", " ").toLowerCase()}
+                  {signal.action ? ` · ${signal.action.replace("_", " ")}` : ""}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </div>
+
+      {record.shiftLaborAttributions.length > 0 ? (
+        <section className="mt-4 rounded-lg border border-border p-3">
+          <h4 className="text-sm font-semibold">Shift rate snapshots</h4>
+          <ul className="mt-2 space-y-2">
+            {record.shiftLaborAttributions.map((attribution) => (
+              <li
+                className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm"
+                key={attribution.shiftId}
+              >
+                <span>
+                  {new Date(attribution.shiftStartedAt).toLocaleString(
+                    "en-US",
+                    { timeZone },
+                  )}{" "}
+                  · {attribution.workerType.replaceAll("_", " ")} · $
+                  {attribution.rateUsd.toFixed(2)}/hr
+                </span>
+                <span className="tabular-nums">
+                  Approved: {formatHours(attribution.approvedHoursMs)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {record.reviewStatus !== "rejected" ? (
         <form className="mt-4 grid gap-3 sm:grid-cols-[minmax(9rem,0.5fr)_minmax(14rem,1fr)_auto] sm:items-end" onSubmit={submitApproval}>
@@ -633,6 +795,46 @@ function AttendanceReviewCard({
               value={reason}
             />
           </label>
+          {record.shiftLaborAttributions.length > 1 ? (
+            <fieldset className="rounded-lg border border-border p-3 sm:col-span-3">
+              <legend className="px-1 text-sm font-medium">
+                Approved hours by shift
+              </legend>
+              <p className="mb-3 text-xs text-muted-foreground">
+                The shift amounts must add up exactly to the daily approved
+                hours.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {record.shiftLaborAttributions.map((attribution) => (
+                  <label
+                    className="block text-sm font-medium"
+                    key={attribution.shiftId}
+                  >
+                    {new Date(attribution.shiftStartedAt).toLocaleString(
+                      "en-US",
+                      { timeZone },
+                    )}{" "}
+                    · ${attribution.rateUsd.toFixed(2)}/hr
+                    <input
+                      aria-label={`Approved hours for shift ${attribution.shiftId}`}
+                      className="mt-1 min-h-10 w-full rounded-md border border-input bg-background px-3 py-2 tabular-nums"
+                      inputMode="decimal"
+                      min="0"
+                      onChange={(event) =>
+                        setShiftApprovedHours((current) => ({
+                          ...current,
+                          [attribution.shiftId]: event.target.value,
+                        }))
+                      }
+                      step="any"
+                      type="number"
+                      value={shiftApprovedHours[attribution.shiftId] ?? ""}
+                    />
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ) : null}
           {requiresAllocationCorrection ? (
             <fieldset className="rounded-lg border border-border p-3 sm:col-span-3">
               <legend className="px-1 text-sm font-medium">
@@ -734,6 +936,14 @@ function AttendanceReviewCard({
                   {formatHours(entry.previous.unallocatedHours)} →{" "}
                   {formatHours(entry.updated.unallocatedHours)}
                 </p>
+                {(entry.previous.shiftApprovedHours?.length ?? 0) > 0 ||
+                (entry.updated.shiftApprovedHours?.length ?? 0) > 0 ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Shift approvals:{" "}
+                    {formatShiftApprovals(entry.previous.shiftApprovedHours)} →{" "}
+                    {formatShiftApprovals(entry.updated.shiftApprovedHours)}
+                  </p>
+                ) : null}
               </li>
             ))}
           </ol>
@@ -1195,6 +1405,7 @@ export function SupervisorJobsiteWorkspace({
   const [workDate, setWorkDate] = useState("");
   const [dateError, setDateError] = useState("");
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
+  const [reviewShifts, setReviewShifts] = useState<ReviewShift[]>([]);
   const [reports, setReports] = useState<ProductionReport[]>([]);
   const [attendanceLoading, setAttendanceLoading] = useState(false);
   const [productionLoading, setProductionLoading] = useState(false);
@@ -1223,6 +1434,8 @@ export function SupervisorJobsiteWorkspace({
       ),
     [attendance, attendanceQueryKey, selectedQueryKey, workDate],
   );
+  const visibleReviewShifts =
+    attendanceQueryKey === selectedQueryKey ? reviewShifts : [];
   const visibleReports = useMemo(
     () =>
       recordsForQuery(
@@ -1251,6 +1464,7 @@ export function SupervisorJobsiteWorkspace({
   useEffect(() => {
     if (!workDate) {
       setAttendance([]);
+      setReviewShifts([]);
       setAttendanceQueryKey(null);
       setAttendanceLoading(false);
       return;
@@ -1261,9 +1475,10 @@ export function SupervisorJobsiteWorkspace({
     setAttendanceLoading(true);
     setAttendanceError("");
     void fetchAllAttendance(project.id, workDate)
-      .then((records) => {
+      .then(({ records, reviewShifts: nextReviewShifts }) => {
         if (active) {
           setAttendance(records);
+          setReviewShifts(nextReviewShifts);
           setAttendanceQueryKey(queryKey);
         }
       })
@@ -1329,7 +1544,8 @@ export function SupervisorJobsiteWorkspace({
     setAttendanceError("");
     try {
       const nextAttendance = await fetchAllAttendance(project.id, workDate);
-      setAttendance(nextAttendance);
+      setAttendance(nextAttendance.records);
+      setReviewShifts(nextAttendance.reviewShifts);
       setAttendanceQueryKey(`${project.id}:${workDate}`);
     } catch (error) {
       setAttendanceQueryKey(null);
@@ -1612,6 +1828,54 @@ export function SupervisorJobsiteWorkspace({
               <p className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800" role="alert">
                 {attendanceError}
               </p>
+            ) : null}
+            {visibleReviewShifts.length > 0 ? (
+              <section className="rounded-xl border border-amber-300 bg-amber-50 p-4">
+                <h3 className="font-semibold text-amber-950">
+                  Recent shifts needing clock review
+                </h3>
+                <p className="mt-1 text-sm text-amber-900">
+                  These raw shifts remain unchanged. Review uses the project
+                  time zone; supervisors cannot review their own attendance.
+                </p>
+                <ul className="mt-3 space-y-3">
+                  {visibleReviewShifts.map((shift) => {
+                    const signals = [
+                      ...shift.checkIn.clockReviewSignals,
+                      ...(shift.checkOut?.clockReviewSignals ?? []),
+                    ];
+                    return (
+                      <li
+                        className="rounded-lg border border-amber-200 bg-background p-3 text-sm"
+                        key={shift.shiftId}
+                      >
+                        <p className="font-medium">
+                          {workerLabel(shift.workerId)}
+                        </p>
+                        <p className="mt-1 text-muted-foreground">
+                          Clocked in{" "}
+                          {new Date(shift.checkIn.capturedAt).toLocaleString(
+                            "en-US",
+                            { timeZone: project.timeZone },
+                          )}
+                          {shift.checkOut
+                            ? ` · clocked out ${new Date(shift.checkOut.capturedAt).toLocaleString("en-US", { timeZone: project.timeZone })}`
+                            : ""}
+                        </p>
+                        {signals.length > 0 ? (
+                          <ul className="mt-2 list-inside list-disc text-amber-900">
+                            {signals.map((signal, index) => (
+                              <li key={`${signal.type}:${signal.detectedAt}:${index}`}>
+                                {signal.type.replaceAll("_", " ").toLowerCase()}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
             ) : null}
             {attendanceLoading ? (
               <p className="rounded-md border border-border bg-card p-4 text-sm text-muted-foreground" role="status">

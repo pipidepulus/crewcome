@@ -8,12 +8,18 @@ const supervisorDependencies = vi.hoisted(() => {
     sort: vi.fn(),
     lean: vi.fn(),
   };
+  const workerProfileQuery = {
+    select: vi.fn(),
+    lean: vi.fn(),
+  };
 
   return {
     requireProjectProfileId: vi.fn(),
     connectMongo: vi.fn(),
     findProjects: vi.fn(),
     projectQuery,
+    findWorkerProfile: vi.fn(),
+    workerProfileQuery,
   };
 });
 
@@ -28,6 +34,10 @@ vi.mock("../src/lib/connect-mongodb", () => ({
 
 vi.mock("../src/lib/models/project", () => ({
   Project: { find: supervisorDependencies.findProjects },
+}));
+
+vi.mock("../src/lib/models/user-profile", () => ({
+  UserProfile: { findOne: supervisorDependencies.findWorkerProfile },
 }));
 
 vi.mock("../src/lib/production-report-api", async (importOriginal) => {
@@ -55,6 +65,15 @@ describe("role-based entry", () => {
     supervisorDependencies.findProjects.mockReturnValue(
       supervisorDependencies.projectQuery,
     );
+    supervisorDependencies.findWorkerProfile.mockReturnValue(
+      supervisorDependencies.workerProfileQuery,
+    );
+    supervisorDependencies.workerProfileQuery.select.mockReturnValue(
+      supervisorDependencies.workerProfileQuery,
+    );
+    supervisorDependencies.workerProfileQuery.lean.mockResolvedValue({
+      _id: "profile_1",
+    });
     supervisorDependencies.projectQuery.select.mockReturnValue(
       supervisorDependencies.projectQuery,
     );
@@ -121,7 +140,7 @@ describe("role-based entry", () => {
         ? "Assigned jobsites"
         : role === "admin"
           ? "Company workspace"
-          : "Workspace";
+          : "No active jobsite assigned";
     expect(renderToStaticMarkup(await Page())).toContain(workspaceLabel);
     expect(authorization.requireCompanyRole).toHaveBeenCalledWith([role]);
 

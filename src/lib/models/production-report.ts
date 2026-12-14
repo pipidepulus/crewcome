@@ -29,6 +29,8 @@ export interface ProductionReportDocument extends Document {
   geofenceStatus: ProductionGeofenceStatus;
   geofenceFlags: ProductionGeofenceFlag[];
   matchedZoneId?: string;
+  clientSubmissionId?: string;
+  photoId?: string;
   photoUrl?: string;
   notes?: string;
   aiAssisted?: {
@@ -107,6 +109,8 @@ const productionReportSchema = new Schema<ProductionReportDocument>(
       default: [],
     },
     matchedZoneId: { type: String },
+    clientSubmissionId: { type: String },
+    photoId: { type: String, match: /^[a-f\d]{24}$/i },
     photoUrl: { type: String },
     notes: { type: String },
     aiAssisted: { type: aiAssistedSchema },
@@ -126,6 +130,13 @@ productionReportSchema.index({
   workDate: -1,
   _id: -1,
 });
+productionReportSchema.index(
+  { projectId: 1, submittedByUserId: 1, clientSubmissionId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { clientSubmissionId: { $type: "string" } },
+  },
+);
 
 export const ProductionReport: Model<ProductionReportDocument> =
   (mongoose.models as Record<string, Model<ProductionReportDocument>>)[

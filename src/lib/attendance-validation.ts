@@ -32,6 +32,14 @@ export const attendanceChangeSchema = z.discriminatedUnion("action", [
     action: z.literal("approval"),
     approvedHoursMs: z.number().int().safe().nonnegative(),
     allocations: z.array(allocationSchema).optional(),
+    shiftApprovedHours: z
+      .array(
+        z.object({
+          shiftId: z.string().uuid(),
+          approvedHoursMs: z.number().int().safe().nonnegative(),
+        }),
+      )
+      .optional(),
   }),
   attendanceChangeBaseSchema.extend({
     action: z.literal("allocation"),

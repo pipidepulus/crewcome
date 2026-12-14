@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   attendanceFind: vi.fn(),
   attendanceFindOne: vi.fn(),
   attendanceFindOneAndUpdate: vi.fn(),
+  attendanceShiftFind: vi.fn(),
   workPackageFind: vi.fn(),
   startSession: vi.fn(),
   withTransaction: vi.fn(),
@@ -41,6 +42,10 @@ vi.mock("../src/lib/models/attendance-record", () => ({
     findOne: mocks.attendanceFindOne,
     findOneAndUpdate: mocks.attendanceFindOneAndUpdate,
   },
+}));
+
+vi.mock("../src/lib/models/attendance-shift", () => ({
+  AttendanceShift: { find: mocks.attendanceShiftFind },
 }));
 
 vi.mock("../src/lib/models/work-package", () => ({
@@ -131,6 +136,12 @@ describe("supervisor attendance routes", () => {
       limit: vi.fn().mockReturnThis(),
       lean: vi.fn().mockResolvedValue([pendingAttendance]),
     });
+    mocks.attendanceShiftFind.mockReturnValue({
+      sort: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      lean: vi.fn().mockResolvedValue([]),
+    });
     mocks.attendanceFindOne.mockReturnValue({
       select: vi.fn().mockReturnThis(),
       session: vi.fn().mockReturnThis(),
@@ -180,6 +191,11 @@ describe("supervisor attendance routes", () => {
       workerId: { $ne: supervisorProfileId },
       workDate: "2026-03-08",
     });
+    expect(mocks.attendanceShiftFind).toHaveBeenCalledWith({
+      projectId,
+      workerId: { $ne: supervisorProfileId },
+      status: "needs_review",
+    });
   });
 
   it("atomically appends the approval audit and updates the daily balance", async () => {
@@ -189,6 +205,7 @@ describe("supervisor attendance routes", () => {
       approvedHoursMs: 8 * 3_600_000,
       reason: "Verified against the site log",
     });
+
     const [filter, update, options] =
       mocks.attendanceFindOneAndUpdate.mock.calls[0];
 
@@ -228,6 +245,51 @@ describe("supervisor attendance routes", () => {
     expect(options.session).toBeTruthy();
     expect(mocks.withTransaction).toHaveBeenCalledOnce();
     expect(mocks.endSession).toHaveBeenCalledOnce();
+  });
+
+  it("persists shift-specific approval hours and audit attribution", async () => {
+    const shiftId = "11111111-1111-4111-8111-111111111111";
+    mocks.attendanceFindOne.mockReturnValue({
+      select: vi.fn().mockReturnThis(),
+      session: vi.fn().mockReturnThis(),
+      lean: vi.fn().mockResolvedValue({
+        ...pendingAttendance,
+        shiftLaborAttributions: [
+          {
+            shiftId,
+            approvedHoursMs: 0,
+            workerType: "general_laborer",
+            rateUsd: 24,
+            rateEffectiveAt: new Date("2026-01-01T00:00:00.000Z"),
+            shiftStartedAt: new Date("2026-03-08T08:00:00.000Z"),
+          },
+        ],
+      }),
+    });
+
+    const response = await callPatch({
+      action: "approval",
+      expectedUpdatedAt,
+      approvedHoursMs: 8 * 3_600_000,
+      shiftApprovedHours: [
+        { shiftId, approvedHoursMs: 8 * 3_600_000 },
+      ],
+      reason: "Verified against the site log",
+    });
+    const [, update] = mocks.attendanceFindOneAndUpdate.mock.calls[0];
+
+    expect(response.status).toBe(200);
+    expect(update.$set.shiftLaborAttributions).toMatchObject([
+      { shiftId, approvedHoursMs: 8 * 3_600_000 },
+    ]);
+    expect(update.$push.attendanceAuditTrail).toMatchObject({
+      previous: { shiftApprovedHours: [{ shiftId, approvedHoursMs: 0 }] },
+      updated: {
+        shiftApprovedHours: [
+          { shiftId, approvedHoursMs: 8 * 3_600_000 },
+        ],
+      },
+    });
   });
 
   it("returns a conflict when the attendance record changes before the save", async () => {

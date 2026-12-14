@@ -356,3 +356,134 @@ test("marks an existing labor-cost consolidation for review atomically", async (
   expect(result.success).toBe(true);
   expect(saveCalls[0].invalidateLaborCostConsolidation).toBe(true);
 });
+
+test("applies a single shift's supervisor-approved hours to its attribution", async () => {
+  const record = {
+    ...makeRecord(),
+    shiftLaborAttributions: [
+      {
+        shiftId: "shift-1",
+        approvedHoursMs: 0,
+        workerType: "general_laborer" as const,
+        rateUsd: 24,
+        rateEffectiveAt: new Date("2026-01-01T00:00:00.000Z"),
+        shiftStartedAt: new Date("2026-11-05T08:00:00.000Z"),
+      },
+    ],
+  };
+  const { dataAccess, saveCalls } = makeServices({ record });
+
+  const result = await changeDailyAttendance(
+    makeInput(),
+    makeRunner(),
+    dataAccess,
+  );
+
+  expect(result.success).toBe(true);
+  expect(saveCalls[0]).toMatchObject({
+    shiftLaborAttributions: [
+      { shiftId: "shift-1", approvedHoursMs: 8 * hour },
+    ],
+    auditEntry: {
+      previous: {
+        shiftApprovedHours: [
+          { shiftId: "shift-1", approvedHoursMs: 0 },
+        ],
+      },
+      updated: {
+        shiftApprovedHours: [
+          { shiftId: "shift-1", approvedHoursMs: 8 * hour },
+        ],
+      },
+    },
+  });
+});
+
+test("requires explicit, exact per-shift approval for multiple shifts", async () => {
+  const record = {
+    ...makeRecord(),
+    shiftLaborAttributions: [
+      {
+        shiftId: "shift-1",
+        approvedHoursMs: 0,
+        workerType: "general_laborer" as const,
+        rateUsd: 24,
+        rateEffectiveAt: new Date("2026-01-01T00:00:00.000Z"),
+        shiftStartedAt: new Date("2026-11-05T08:00:00.000Z"),
+      },
+      {
+        shiftId: "shift-2",
+        approvedHoursMs: 0,
+        workerType: "general_laborer" as const,
+        rateUsd: 26,
+        rateEffectiveAt: new Date("2026-01-01T00:00:00.000Z"),
+        shiftStartedAt: new Date("2026-11-05T13:00:00.000Z"),
+      },
+    ],
+  };
+  const { dataAccess, saveCalls } = makeServices({ record });
+  const change = {
+    kind: "approval" as const,
+    approvedHours: 8 * hour,
+    shiftApprovedHours: [
+      { shiftId: "shift-1", approvedHoursMs: 5 * hour },
+      { shiftId: "shift-2", approvedHoursMs: 3 * hour },
+    ],
+  };
+
+  const result = await changeDailyAttendance(
+    makeInput(change),
+    makeRunner(),
+    dataAccess,
+  );
+
+  expect(result.success).toBe(true);
+  expect(saveCalls[0]).toMatchObject({
+    shiftLaborAttributions: [
+      { shiftId: "shift-1", approvedHoursMs: 5 * hour },
+      { shiftId: "shift-2", approvedHoursMs: 3 * hour },
+    ],
+  });
+});
+
+test("rejects per-shift approval whose sum differs from the daily approval", async () => {
+  const record = {
+    ...makeRecord(),
+    shiftLaborAttributions: [
+      {
+        shiftId: "shift-1",
+        approvedHoursMs: 0,
+        workerType: "general_laborer" as const,
+        rateUsd: 24,
+        rateEffectiveAt: new Date("2026-01-01T00:00:00.000Z"),
+        shiftStartedAt: new Date("2026-11-05T08:00:00.000Z"),
+      },
+      {
+        shiftId: "shift-2",
+        approvedHoursMs: 0,
+        workerType: "general_laborer" as const,
+        rateUsd: 26,
+        rateEffectiveAt: new Date("2026-01-01T00:00:00.000Z"),
+        shiftStartedAt: new Date("2026-11-05T13:00:00.000Z"),
+      },
+    ],
+  };
+  const { dataAccess, saveCalls } = makeServices({ record });
+  const change = {
+    kind: "approval" as const,
+    approvedHours: 8 * hour,
+    shiftApprovedHours: [
+      { shiftId: "shift-1", approvedHoursMs: 5 * hour },
+      { shiftId: "shift-2", approvedHoursMs: 2 * hour },
+    ],
+  };
+
+  const result = await changeDailyAttendance(
+    makeInput(change),
+    makeRunner(),
+    dataAccess,
+  );
+
+  expect(result).toMatchObject({ success: false, code: "invalid" });
+  expect(saveCalls).toHaveLength(0);
+});

@@ -1,29 +1,63 @@
-import { requireCompanyRole } from "../../lib/auth";
+import { AuthorizationError, requireCompanyRole } from "../../lib/auth";
+import connectMongo from "../../lib/connect-mongodb";
+import { Project } from "../../lib/models/project";
+import { UserProfile } from "../../lib/models/user-profile";
+import { WorkPackage } from "../../lib/models/work-package";
+import { FieldWorkspace } from "../../components/field/field-workspace";
 
 export const dynamic = "force-dynamic";
 
 export default async function FieldPage() {
-  await requireCompanyRole(["worker"]);
+  const principal = await requireCompanyRole(["worker"]);
+  await connectMongo();
+
+  const profile = await UserProfile.findOne({
+    clerkUserId: principal.userId,
+    companyId: principal.companyId,
+    role: "worker",
+  })
+    .select("_id")
+    .lean();
+  if (!profile) {
+    throw new AuthorizationError(
+      "FORBIDDEN",
+      "An active worker profile is required.",
+    );
+  }
+
+  const workerProfileId = profile._id.toString();
+  const projects = await Project.find({
+    companyId: principal.companyId,
+    assignedWorkerIds: workerProfileId,
+    status: "active",
+  })
+    .select("_id name code timeZone geofence gpsAccuracyThresholdMeters")
+    .sort({ name: 1 })
+    .lean();
+  const projectIds = projects.map((project) => project._id);
+  const workPackages = projectIds.length
+    ? await WorkPackage.find({ projectId: { $in: projectIds } })
+        .select("_id projectId name unit")
+        .sort({ name: 1 })
+        .lean()
+    : [];
+
   return (
-    <main className="max-w-6xl mx-auto py-8 px-4 sm:px-6 lg:px-8">
-      <h1 className="text-2xl font-bold mb-6">Worker Workspace</h1>
-      <p className="text-slate-600 mb-6">
-        Your assigned jobsite duties are being prepared. When configured, this
-        page will allow you to:
-      </p>
-      <ul className="list-disc pl-6 space-y-2 text-slate-600 mb-6">
-        <li>Submit attendance punches with on-demand GPS capture</li>
-        <li>Submit production reports for your assigned work package</li>
-        <li>Review and confirm AI drafts before submitting</li>
-      </ul>
-      <p className="text-sm text-slate-500">
-        GPS is captured on submit only; there is no continuous background
-        tracking. Offline submission and synchronization are not yet available.
-      </p>
-      <p className="text-sm text-slate-500">
-        Live Clerk and MongoDB credentials are required before this workspace
-        can operate. Contact your system administrator.
-      </p>
-    </main>
+    <FieldWorkspace
+      projects={projects.map((project) => ({
+        id: project._id,
+        name: project.name,
+        code: project.code,
+        timeZone: project.timeZone,
+        geofence: project.geofence,
+        gpsAccuracyThresholdMeters: project.gpsAccuracyThresholdMeters,
+      }))}
+      packages={workPackages.map((workPackage) => ({
+        id: workPackage._id.toString(),
+        projectId: workPackage.projectId,
+        name: workPackage.name,
+        unit: workPackage.unit,
+      }))}
+    />
   );
 }

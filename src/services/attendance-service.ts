@@ -7,6 +7,7 @@ import type {
   AttendanceAuditEntry,
   AttendanceAuditSnapshot,
   AttendanceReviewStatus,
+  ShiftLaborAttribution,
 } from "../lib/models/attendance-record";
 
 export type ApproverRole = "admin" | "supervisor";
@@ -16,6 +17,10 @@ export type DailyAttendanceChange =
       kind: "approval";
       approvedHours: number;
       allocations?: PackageAllocation[];
+      shiftApprovedHours?: Array<{
+        shiftId: string;
+        approvedHoursMs: number;
+      }>;
     }
   | { kind: "allocation"; allocations: PackageAllocation[] }
   | { kind: "rejection" };
@@ -33,6 +38,7 @@ export interface DailyAttendanceRecord {
   approvedAt?: Date;
   updatedAt: Date;
   attendanceAuditTrail?: AttendanceAuditEntry[];
+  shiftLaborAttributions?: ShiftLaborAttribution[];
   hasLaborCostConsolidation: boolean;
 }
 
@@ -56,6 +62,7 @@ export interface SaveAttendanceRecordInput {
   approvedBy?: string;
   approvedAt?: Date;
   allocatedPackageHours: PackageAllocation[];
+  shiftLaborAttributions?: ShiftLaborAttribution[];
   unallocatedHours: number;
   reviewStatus: AttendanceReviewStatus;
   auditEntry: AttendanceAuditEntry;
@@ -107,12 +114,18 @@ function makeSnapshot(
   approvedHours: number,
   allocations: readonly PackageAllocation[],
   unallocatedHours: number,
+  shiftLaborAttributions: readonly ShiftLaborAttribution[],
 ): AttendanceAuditSnapshot {
   return {
     reviewStatus,
     approvedHours,
     allocatedPackageHours: allocations.map((allocation) => ({ ...allocation })),
     unallocatedHours,
+    ...(shiftLaborAttributions.length > 0 && {
+      shiftApprovedHours: shiftLaborAttributions.map(
+        ({ shiftId, approvedHoursMs }) => ({ shiftId, approvedHoursMs }),
+      ),
+    }),
   };
 }
 
@@ -172,6 +185,7 @@ export async function changeDailyAttendance(
       existing.approvedHours,
       existing.allocatedPackageHours,
       existing.unallocatedHours,
+      existing.shiftLaborAttributions ?? [],
     );
     const at = new Date();
     let updatedStatus = currentStatus;
@@ -179,6 +193,9 @@ export async function changeDailyAttendance(
     let allocations = existing.allocatedPackageHours.map((allocation) => ({
       ...allocation,
     }));
+    let shiftLaborAttributions = (
+      existing.shiftLaborAttributions ?? []
+    ).map((attribution) => ({ ...attribution }));
     let unallocatedHours = existing.unallocatedHours;
     let action: AttendanceAuditEntry["action"];
 
@@ -264,6 +281,69 @@ export async function changeDailyAttendance(
         allocations = plan.updated.allocations.map((allocation) => ({
           ...allocation,
         }));
+        if (input.change.kind === "approval") {
+          const currentAttributions = existing.shiftLaborAttributions ?? [];
+          if (currentAttributions.length > 0) {
+            const requested = input.change.shiftApprovedHours;
+            if (currentAttributions.length > 1 && requested === undefined) {
+              return failure(
+                "invalid",
+                "Provide approved hours for every shift in this daily record.",
+              );
+            }
+            if (requested === undefined) {
+              shiftLaborAttributions = currentAttributions.map(
+                (attribution) => ({
+                  ...attribution,
+                  approvedHoursMs: approvedHours,
+                }),
+              );
+            } else {
+              const requestedIds = new Set(
+                requested.map(({ shiftId }) => shiftId),
+              );
+              if (
+                requestedIds.size !== requested.length ||
+                requested.length !== currentAttributions.length ||
+                currentAttributions.some(
+                  ({ shiftId }) => !requestedIds.has(shiftId),
+                ) ||
+                requested.some(
+                  ({ approvedHoursMs }) =>
+                    !Number.isSafeInteger(approvedHoursMs) ||
+                    approvedHoursMs < 0,
+                ) ||
+                requested.reduce(
+                  (total, { approvedHoursMs }) => total + approvedHoursMs,
+                  0,
+                ) !== approvedHours
+              ) {
+                return failure(
+                  "invalid",
+                  "Approved shift hours must be non-negative integer milliseconds that sum to daily approved hours.",
+                );
+              }
+              const approvedByShift = new Map(
+                requested.map(({ shiftId, approvedHoursMs }) => [
+                  shiftId,
+                  approvedHoursMs,
+                ]),
+              );
+              shiftLaborAttributions = currentAttributions.map(
+                (attribution) => ({
+                  ...attribution,
+                  approvedHoursMs:
+                    approvedByShift.get(attribution.shiftId) ?? 0,
+                }),
+              );
+            }
+          } else if (input.change.shiftApprovedHours?.length) {
+            return failure(
+              "invalid",
+              "Shift approvals do not match this attendance record.",
+            );
+          }
+        }
         unallocatedHours = plan.updated.unallocatedMs;
       } catch (cause) {
         return failure(
@@ -292,6 +372,7 @@ export async function changeDailyAttendance(
       approvedHours,
       allocations,
       unallocatedHours,
+      shiftLaborAttributions,
     );
     const auditEntry: AttendanceAuditEntry = {
       action,
@@ -312,6 +393,10 @@ export async function changeDailyAttendance(
         approvedAt: at,
       }),
       allocatedPackageHours: allocations,
+      ...(input.change.kind === "approval" &&
+        existing.shiftLaborAttributions?.length && {
+          shiftLaborAttributions,
+        }),
       unallocatedHours,
       reviewStatus: updatedStatus,
       auditEntry,
