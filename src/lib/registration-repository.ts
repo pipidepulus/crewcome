@@ -42,6 +42,15 @@ async function readReceipt(userId: string) {
 }
 
 export const registrationRepository = {
+  async ensureEligible(userId: string): Promise<void> {
+    if (!userId) throw new Error("Registration user is required");
+    const collection = await receipts();
+    await collection.updateOne(
+      { _id: userId },
+      { $setOnInsert: { state: "eligible", createdAt: new Date() } },
+      { upsert: true, writeConcern: { w: "majority" } },
+    );
+  },
   async claim(userId: string): Promise<"new" | "attempted" | "completed" | "revoked" | "missing"> {
     if (!userId) throw new Error("Registration user is required");
     const collection = await receipts();

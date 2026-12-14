@@ -35,6 +35,7 @@ function buildClerkServices(clerkUserId: string) {
         })),
       };
     },
+    ensureEligible: (userId: string) => registrationRepository.ensureEligible(userId),
     claim: (userId: string) => registrationRepository.claim(userId),
     createUserProfile: async (_clerkUserId: string, role: string, companyId: string) => {
       await connectToDatabase();

@@ -26,6 +26,7 @@ interface RegistrationUser {
 
 export interface RegistrationServices {
   getUser(userId: string): Promise<RegistrationUser>;
+  ensureEligible(userId: string): Promise<void>;
   claim(userId: string): Promise<"new" | "attempted" | "completed" | "revoked" | "missing">;
   createUserProfile(
     clerkUserId: string,
@@ -116,6 +117,7 @@ export async function provisionRegistration(
   }
   await requireEligibleUser(userId, services);
 
+  await services.ensureEligible(userId);
   const claim = await services.claim(userId);
   if (claim === "completed") return;
   if (claim !== "new") {

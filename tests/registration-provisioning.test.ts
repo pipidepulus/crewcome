@@ -3,6 +3,7 @@ import { provisionRegistration, recoverRegistration, revokeRegistration } from "
 
 const services = {
   getUser: vi.fn(),
+  ensureEligible: vi.fn(),
   claim: vi.fn(),
   createUserProfile: vi.fn(),
   complete: vi.fn(),
@@ -23,6 +24,7 @@ describe("initial registration provisioning", () => {
       primaryEmailAddressId: "email_1",
       emailAddresses: [{ id: "email_1", verification: { status: "verified" } }],
     });
+    services.ensureEligible.mockResolvedValue(undefined);
     services.claim.mockResolvedValue("new");
     services.createUserProfile.mockResolvedValue({ id: "profile_1" });
     services.complete.mockResolvedValue(undefined);
@@ -31,13 +33,25 @@ describe("initial registration provisioning", () => {
     services.receiptAllows.mockResolvedValue(false);
   });
 
-  it("verifies the primary email and claims before creating admin user profile", async () => {
+  it("verifies the primary email, creates eligibility, and claims before creating admin profile", async () => {
     await expect(provisionRegistration("user_1", "company_1", services)).resolves.toBeUndefined();
     expect(services.getUser).toHaveBeenCalledWith("user_1");
+    expect(services.ensureEligible).toHaveBeenCalledWith("user_1");
     expect(services.claim).toHaveBeenCalledWith("user_1");
     expect(services.createUserProfile).toHaveBeenCalledWith("user_1", "admin", "company_1");
     expect(services.complete).toHaveBeenCalledWith("user_1", "profile_1");
+    expect(services.getUser.mock.invocationCallOrder[0]).toBeLessThan(services.ensureEligible.mock.invocationCallOrder[0]);
+    expect(services.ensureEligible.mock.invocationCallOrder[0]).toBeLessThan(services.claim.mock.invocationCallOrder[0]);
     expect(services.claim.mock.invocationCallOrder[0]).toBeLessThan(services.createUserProfile.mock.invocationCallOrder[0]);
+  });
+
+  it("fails closed when a verified user cannot receive an eligibility receipt", async () => {
+    const error = new Error("Database unavailable");
+    services.ensureEligible.mockRejectedValue(error);
+
+    await expect(provisionRegistration("user_1", "company_1", services)).rejects.toBe(error);
+    expect(services.claim).not.toHaveBeenCalled();
+    expect(services.createUserProfile).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -60,6 +74,7 @@ describe("initial registration provisioning", () => {
       ...fields,
     });
     await expect(provisionRegistration("user_1", "company_1", services)).rejects.toThrow();
+    expect(services.ensureEligible).not.toHaveBeenCalled();
     expect(services.claim).not.toHaveBeenCalled();
     expect(services.createUserProfile).not.toHaveBeenCalled();
   });

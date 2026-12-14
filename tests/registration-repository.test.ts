@@ -27,6 +27,15 @@ describe("registration receipts", () => {
     );
   });
 
+  it("creates eligibility only when no receipt exists", async () => {
+    await expect(registrationRepository.ensureEligible("user_1")).resolves.toBeUndefined();
+    expect(database.updateOne).toHaveBeenCalledWith(
+      { _id: "user_1" },
+      { $setOnInsert: { state: "eligible", createdAt: expect.any(Date) } },
+      { upsert: true, writeConcern: { w: "majority" } },
+    );
+  });
+
   it.each(["attempted", "completed", "revoked"] as const)("returns existing %s without creating a new claim", async (state) => {
     database.updateOne.mockResolvedValue({ matchedCount: 0 });
     database.findOne.mockResolvedValue({

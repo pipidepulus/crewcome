@@ -21,6 +21,7 @@ function setup() {
       primaryEmailAddressId: "email_1",
       emailAddresses: [{ id: "email_1", verification: { status: "verified" } }],
     })),
+    ensureEligible: vi.fn(async () => undefined),
     claim: vi.fn(async () => {
       if (state !== "eligible") return state;
       state = "attempted";

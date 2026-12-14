@@ -7,7 +7,7 @@ Single-company construction operations platform combining a Desktop Web CRM (Off
 - **Is:** a crew tracking and labor allocation tool for one construction company: attendance punches, production reports, work-package hour allocation, daily labor reconciliation, and admin-only construction price research.
 - **Is not:** payroll software, a multi-company SaaS, or a purchasing/warehouse inventory system. Admins may record purchases completed outside the app.
 
-Anyone who self-registers automatically receives an `admin` role in the single organization and can access all company projects and administrative data. A pre-seeded demo project (**40,000 SF Distribution Warehouse**) with an interactive map is included.
+An authenticated Clerk user with a verified primary email receives an `admin` role when registration completes. Sign-in alone does not create a MongoDB profile. The `/demo` page displays an in-memory synthetic **40,000 SF Distribution Warehouse**; it is not a persisted project and there is no database seed command.
 
 ## Tech stack
 
@@ -22,6 +22,32 @@ Anyone who self-registers automatically receives an `admin` role in the single o
 | US Material Price Research | SerpAPI Home Depot, Zinc, Cintra Supply, and SSG MFG; internal non-binding snapshots |
 | UI & Charts | Tailwind CSS, shadcn/ui, TanStack Table, Recharts |
 | Testing & Evals | Vitest, Playwright, Promptfoo |
+
+## Local development
+
+For Clerk sign-in and database-backed flows, configure these variable names in
+your untracked `.env.local`:
+
+| Variable | Requirement |
+|---|---|
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Required for Clerk sign-in |
+| `CLERK_SECRET_KEY` | Required for server-side Clerk authentication |
+| `MONGODB_URI` | Required for registration and database-backed features |
+| `OPENAI_API_KEY` | Required for AI-assisted workflows, including price research |
+| `AI_MODEL` | Optional; defaults to `gpt-6-luna` |
+| `SERPAPI_API_KEY` | Optional; Home Depot reports unavailable without it, while other providers continue |
+| `MONGODB_JOURNAL_URI` | Optional; no active application route uses the separate membership-journal connector |
+
+Run the app with `npm run dev`, then open `http://localhost:3000/demo` to view
+the synthetic map. This demo is in-memory only. Registration may create the
+demo company, but does not create or seed a demo project.
+
+To self-register, open `http://localhost:3000/sign-up`, create a Clerk account,
+and verify its primary email. Clerk returns to `/sign-up`; select **Complete
+registration** to create the demo company if needed and a MongoDB `UserProfile`
+with the `admin` role. The app creates an eligible registration receipt only
+after verifying the Clerk account and primary email. No Clerk Organization is
+used. After registration, open `/admin`.
 
 ## Methodology
 

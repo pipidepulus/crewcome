@@ -1,27 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { SignUp, useUser } from "@clerk/nextjs";
+import Link from "next/link";
+import { Suspense, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 
-export default function SignUpPage() {
-  const [email, setEmail] = useState("");
+function RegistrationCompletion() {
   const [status, setStatus] = useState<"idle" | "submitting" | "done" | "error">("idle");
   const [message, setMessage] = useState("");
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     setStatus("submitting");
     setMessage("");
 
     try {
       const response = await fetch("/api/register", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
       });
-
-      const data = await response.json();
+      const data: { error?: string; message?: string } = await response.json();
 
       if (!response.ok) {
         setStatus("error");
@@ -41,32 +39,14 @@ export default function SignUpPage() {
     <main className="max-w-md mx-auto py-12 px-4 sm:px-6 lg:px-8">
       <Card>
         <CardHeader>
-          <CardTitle>Create your account</CardTitle>
+          <CardTitle>Complete registration</CardTitle>
           <CardDescription>
-            Sign in with Clerk, then complete registration here. You will
-            receive an admin role after your primary email is verified.
+            Clerk verifies your primary email before this app creates your
+            admin profile in the existing company.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-2">
-              <label htmlFor="email" className="text-sm font-medium text-slate-700">
-                Email address
-              </label>
-              <Input
-                id="email"
-                type="email"
-                placeholder="you@company.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                disabled={status === "submitting"}
-              />
-              <p className="text-xs text-slate-500">
-                This must match the verified primary email on your Clerk account.
-              </p>
-            </div>
-
             <p className="text-xs text-slate-500">
               Self-registration grants the admin role in the single company.
             </p>
@@ -76,23 +56,64 @@ export default function SignUpPage() {
             )}
 
             {status === "done" && (
-              <p className="text-sm text-success">
-                {message}. You can now sign in to the admin workspace.
-              </p>
+              <div className="space-y-2">
+                <p className="text-sm text-success">{message}</p>
+                <Link className="text-sm underline" href="/admin">
+                  Open admin workspace
+                </Link>
+              </div>
             )}
 
             <Button type="submit" disabled={status === "submitting" || status === "done"}>
-              {status === "submitting" ? "Creating account…" : "Create account"}
+              {status === "submitting" ? "Completing registration…" : "Complete registration"}
             </Button>
           </form>
         </CardContent>
         <CardFooter>
           <p className="text-xs text-slate-500 mt-2">
-            Requires a signed-in Clerk session and configured Clerk + MongoDB
+            Requires a verified primary email and configured Clerk + MongoDB
             credentials.
           </p>
         </CardFooter>
       </Card>
     </main>
+  );
+}
+
+function SignUpContent() {
+  const { isLoaded, isSignedIn } = useUser();
+
+  if (!isLoaded) {
+    return <p className="mx-auto max-w-md py-12 px-4">Loading account...</p>;
+  }
+
+  if (isSignedIn) {
+    return <RegistrationCompletion />;
+  }
+
+  return (
+    <main className="max-w-md mx-auto py-12 px-4 sm:px-6 lg:px-8">
+      <Card>
+        <CardHeader>
+          <CardTitle>Create your account</CardTitle>
+          <CardDescription>
+            Create an account with Clerk, verify your primary email, then
+            complete registration to receive admin access to the existing
+            company.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <SignUp signInUrl="/sign-in" forceRedirectUrl="/sign-up" />
+        </CardContent>
+      </Card>
+    </main>
+  );
+}
+
+export default function SignUpPage() {
+  return (
+    <Suspense fallback={<p className="mx-auto max-w-md py-12 px-4">Loading account...</p>}>
+      <SignUpContent />
+    </Suspense>
   );
 }
