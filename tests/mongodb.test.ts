@@ -6,10 +6,12 @@ const database = vi.hoisted(() => ({
   close: vi.fn(),
   setClient: vi.fn(),
   createConnection: vi.fn(),
+  mongooseConnect: vi.fn(),
 }));
 
 vi.mock("mongoose", () => ({
   default: {
+    connect: database.mongooseConnect,
     mongo: {
       MongoClient: class {
         constructor(uri: string, options: object) {
@@ -27,8 +29,11 @@ describe("MongoDB connection", () => {
   beforeEach(() => {
     vi.resetModules();
     vi.clearAllMocks();
+    Reflect.deleteProperty(globalThis, "__crewcomeMongoConnectionCache");
+    Reflect.deleteProperty(globalThis, "__crewcomeMongooseCache");
     database.connect.mockResolvedValue(undefined);
     database.close.mockResolvedValue(undefined);
+    database.mongooseConnect.mockResolvedValue({ name: "mongoose-connected" });
     database.setClient.mockReturnValue({ name: "connected" });
     database.createConnection.mockReturnValue({ setClient: database.setClient });
   });
@@ -61,6 +66,20 @@ describe("MongoDB connection", () => {
     expect(database.setClient).toHaveBeenCalledTimes(1);
   });
 
+  it("reuses the MongoClient connection after a module reload", async () => {
+    vi.stubEnv("MONGODB_URI", "mongodb://localhost/test");
+    const firstModule = await import("../src/lib/mongodb");
+    const first = await firstModule.connectDatabase();
+
+    vi.resetModules();
+    const reloadedModule = await import("../src/lib/mongodb");
+    const second = await reloadedModule.connectDatabase();
+
+    expect(second).toBe(first);
+    expect(database.construct).toHaveBeenCalledTimes(1);
+    expect(database.connect).toHaveBeenCalledTimes(1);
+  });
+
   it("closes and retries after a connection failure", async () => {
     vi.stubEnv("MONGODB_URI", "mongodb://localhost/test");
     database.connect.mockRejectedValueOnce(new Error("Connection failed"));
@@ -69,6 +88,25 @@ describe("MongoDB connection", () => {
     expect(database.close).toHaveBeenCalledTimes(1);
     await expect(connectDatabase()).resolves.toEqual({ name: "connected" });
     expect(database.construct).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries a failed initial Mongoose connection with a five-connection pool", async () => {
+    vi.stubEnv("MONGODB_URI", "mongodb://localhost/test");
+    const mongooseInstance = { name: "mongoose-connected" };
+    database.mongooseConnect
+      .mockRejectedValueOnce(new Error("Connection failed"))
+      .mockResolvedValueOnce(mongooseInstance);
+    const { default: connectToDatabase } = await import("../src/lib/connect-mongodb");
+
+    await expect(connectToDatabase()).rejects.toThrow("Connection failed");
+    await expect(connectToDatabase()).resolves.toBe(mongooseInstance);
+
+    expect(database.mongooseConnect).toHaveBeenCalledTimes(2);
+    expect(database.mongooseConnect).toHaveBeenNthCalledWith(
+      1,
+      "mongodb://localhost/test",
+      expect.objectContaining({ maxPoolSize: 5 }),
+    );
   });
 
   it("closes the client when connection fails", async () => {
