@@ -16,6 +16,7 @@ export type {
 
 const OPENAI_RESPONSES_ENDPOINT = "https://api.openai.com/v1/responses";
 const DEFAULT_MODEL = "gpt-6-luna";
+const OPENAI_REQUEST_TIMEOUT_MS = 30_000;
 
 /**
  * Direct OpenAI Responses API client. Missing credentials and provider errors
@@ -58,6 +59,7 @@ export function openAIResponsesClient(): OpenAIResponsesClient {
             },
           }),
         }),
+        signal: AbortSignal.timeout(OPENAI_REQUEST_TIMEOUT_MS),
       });
 
       if (!response.ok) {

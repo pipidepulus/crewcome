@@ -189,6 +189,35 @@ test("creates a server-priced draft and does not send an RFQ during research", a
   );
 });
 
+test("saves research when a supplier rejects and records that provider as unavailable", async () => {
+  dependencies.zincMcpSearch.mockRejectedValue(new Error("Zinc request failed"));
+
+  const response = await POST(
+    makeRequest({
+      title: "Concrete price research",
+      query: "concrete mix",
+      requestedQuantity: 24,
+      requestedUnit: "bags",
+    }),
+    { params: Promise.resolve({ id: "project-1" }) },
+  );
+
+  expect(response.status).toBe(201);
+  expect(dependencies.materialQuoteAgent).toHaveBeenCalledOnce();
+  expect(dependencies.createMaterialQuote).toHaveBeenCalledWith(
+    expect.objectContaining({
+      providerResults: expect.arrayContaining([
+        expect.objectContaining({
+          source: "zinc_mcp",
+          status: "unavailable",
+          items: [],
+          error: "Zinc request failed",
+        }),
+      ]),
+    }),
+  );
+});
+
 test("rejects client-supplied prices instead of saving them", async () => {
   const response = await POST(
     makeRequest({

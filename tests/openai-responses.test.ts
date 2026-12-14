@@ -51,6 +51,7 @@ test("openAIResponsesClient sends the configured model to the direct Responses A
       model: "gpt-6-luna",
       input,
     });
+    expect(options?.signal).toBeInstanceOf(AbortSignal);
     expect(response.model).toBe("gpt-6-luna");
   } finally {
     globalThis.fetch = originalFetch;

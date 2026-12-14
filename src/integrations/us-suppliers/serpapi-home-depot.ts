@@ -6,6 +6,7 @@ import {
 import type { SupplierPriceResult } from "./types";
 
 const SERPAPI_ENDPOINT = "https://serpapi.com/search";
+const SERPAPI_REQUEST_TIMEOUT_MS = 15_000;
 
 export async function serpapiHomeDepotSearch(input: {
   query: string;
@@ -32,6 +33,7 @@ export async function serpapiHomeDepotSearch(input: {
     const response = await fetch(url.toString(), {
       headers: { Accept: "application/json" },
       cache: "no-store",
+      signal: AbortSignal.timeout(SERPAPI_REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) {
       return {

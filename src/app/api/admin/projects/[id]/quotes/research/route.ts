@@ -9,6 +9,7 @@ import {
   serpapiHomeDepotSearch,
   SsgPartSpecSchema,
   ssgMfgSearch,
+  type SupplierPriceResult,
   zincMcpSearch,
 } from "@/integrations/us-suppliers";
 import { NextResponse } from "next/server";
@@ -23,6 +24,26 @@ const ResearchRequestSchema = z
     ssgPartSpec: SsgPartSpecSchema.optional(),
   })
   .strict();
+
+function settleSupplierResult(
+  result: PromiseSettledResult<SupplierPriceResult>,
+  source: SupplierPriceResult["source"],
+): SupplierPriceResult {
+  if (result.status === "fulfilled") {
+    return result.value;
+  }
+
+  return {
+    source,
+    status: "unavailable",
+    checkedAt: new Date(),
+    items: [],
+    error:
+      result.reason instanceof Error
+        ? result.reason.message
+        : "Supplier request failed.",
+  };
+}
 
 export async function POST(
   request: Request,
@@ -45,7 +66,7 @@ export async function POST(
     }
 
     await connectToDatabase();
-    const [zinc, cintra, ssg, serpapi] = await Promise.all([
+    const [zinc, cintra, ssg, serpapi] = await Promise.allSettled([
       zincMcpSearch({ query: input.query }),
       cintraSupplySearch(),
       ssgMfgSearch({
@@ -54,7 +75,12 @@ export async function POST(
       }),
       serpapiHomeDepotSearch({ query: input.query }),
     ]);
-    const providerResults = [zinc, cintra, ssg, serpapi];
+    const providerResults = [
+      settleSupplierResult(zinc, "zinc_mcp"),
+      settleSupplierResult(cintra, "cintra_supply_mcp"),
+      settleSupplierResult(ssg, "ssg_mfg_mcp"),
+      settleSupplierResult(serpapi, "serpapi_home_depot"),
+    ];
     const summary = await materialQuoteAgent().generateSummary({
       query: input.query,
       sources: providerResults.map((provider) => ({

@@ -149,6 +149,7 @@ describe("Supplier price research providers", () => {
         expect.objectContaining({
           cache: "no-store",
           headers: { Accept: "application/json" },
+          signal: expect.any(AbortSignal),
         }),
       );
     });
