@@ -1,35 +1,7 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import {
-  AuthorizationError,
-  requireCompanyRole,
-  type AuthorizationPrincipal,
-  type CompanyRole,
-} from "../../lib/auth";
-import {
-  ManualGuideTabs,
-  type ManualGuideId,
-} from "@/components/manual-guide-tabs";
+import { ManualGuideTabs } from "@/components/manual-guide-tabs";
 
-export const dynamic = "force-dynamic";
-
-const guideByRole: Record<CompanyRole, ManualGuideId> = {
-  admin: "office-admin",
-  supervisor: "jobsite-supervisor",
-  worker: "field-worker",
-};
-
-export default async function ManualPage() {
-  let principal: AuthorizationPrincipal;
-  try {
-    principal = await requireCompanyRole(["admin", "supervisor", "worker"]);
-  } catch (error) {
-    if (error instanceof AuthorizationError && error.code === "UNAUTHENTICATED") {
-      redirect("/sign-in");
-    }
-    throw error;
-  }
-
+export default function ManualPage() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <header className="border-b border-border bg-card">
@@ -48,7 +20,7 @@ export default async function ManualPage() {
               Warehouse demo
             </Link>
             <Link href="/" className="font-medium text-primary hover:underline">
-              Home
+              ← Back to home
             </Link>
           </nav>
         </div>
@@ -63,8 +35,9 @@ export default async function ManualPage() {
             Clear steps for every role.
           </h1>
           <p className="text-base leading-7 text-muted-foreground">
-            Your role opens first. Switch guides any time for the office,
-            supervisor, worker, demo, and GPS workflows.
+            This public manual is available without signing in. Start with any
+            guide and switch between the office, supervisor, worker, demo, and
+            GPS workflows at any time.
           </p>
         </header>
 
@@ -73,8 +46,8 @@ export default async function ManualPage() {
           className="grid gap-3 rounded-lg border border-border bg-accent p-5 text-sm leading-6 text-accent-foreground sm:grid-cols-2"
         >
           <p>
-            Access is limited by your company role and project assignment.
-            Review the guide for the role you are using.
+            Product access is limited by your company role and project
+            assignment. Review the guide for the role you are using.
           </p>
           <p>
             Field submissions use on-demand location. Pending offline data is
@@ -82,7 +55,7 @@ export default async function ManualPage() {
           </p>
         </aside>
 
-        <ManualGuideTabs defaultGuide={guideByRole[principal.role]} />
+        <ManualGuideTabs defaultGuide="warehouse-demo" />
       </main>
 
       <footer className="border-t border-border bg-card">

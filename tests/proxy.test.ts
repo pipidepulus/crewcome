@@ -1,5 +1,6 @@
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { describe, expect, it, vi } from "vitest";
+import { clerkMiddleware } from "@clerk/nextjs/server";
 
 vi.mock("@clerk/nextjs/server", () => ({
   clerkMiddleware: vi.fn(() => vi.fn()),
@@ -24,6 +25,10 @@ describe("Clerk proxy routing", () => {
     );
   });
 
+  it("does not protect matched routes unless a route handler opts in", () => {
+    expect(clerkMiddleware).toHaveBeenCalledWith();
+  });
+
   it("keeps the public landing independent of Clerk configuration", () => {
     expect(unstable_doesMiddlewareMatch({ config, nextConfig: {}, url: "/" })).toBe(
       false,
@@ -40,19 +45,26 @@ describe("Clerk proxy routing", () => {
     "/icons/app.ico",
     "/styles.css",
     "/app.js",
+    "/maplibre/maplibre-gl-worker.mjs",
   ])("skips static PWA asset %s", (url) => {
     expect(unstable_doesMiddlewareMatch({ config, nextConfig: {}, url })).toBe(
       false,
     );
   });
 
-  it("keeps API routes matched when their paths have static asset extensions", () => {
-    expect(
-      unstable_doesMiddlewareMatch({
-        config,
-        nextConfig: {},
-        url: "/api/v1/projects/photo.png",
-      }),
-    ).toBe(true);
-  });
+  it.each([
+    "/api/v1/projects/photo.png",
+    "/api/v1/projects/maplibre-gl-worker.mjs",
+  ])(
+    "keeps API routes matched when their paths have static asset extensions: %s",
+    (url) => {
+      expect(
+        unstable_doesMiddlewareMatch({
+          config,
+          nextConfig: {},
+          url,
+        }),
+      ).toBe(true);
+    },
+  );
 });

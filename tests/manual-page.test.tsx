@@ -1,81 +1,32 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const authorization = vi.hoisted(() => ({
-  requireCompanyRole: vi.fn(),
-  AuthorizationError: class AuthorizationError extends Error {
-    constructor(public readonly code: string, message: string) { super(message); }
-  },
-}));
-
-vi.mock("../src/lib/auth", () => ({
-  requireCompanyRole: authorization.requireCompanyRole,
-  AuthorizationError: authorization.AuthorizationError,
-}));
-
-vi.mock("next/navigation", () => ({
-  redirect: (url: string) => { throw new Error(`REDIRECT ${url}`); },
-}));
+import { describe, expect, it } from "vitest";
 
 import ManualPage from "../src/app/manual/page";
 
-describe("in-app manual", () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
+describe("public user manual", () => {
+  it("renders without a signed-in user or MongoDB profile", async () => {
+    const markup = renderToStaticMarkup(await ManualPage());
+
+    expect(markup).toContain("Crewcome field guide");
+    expect(markup).toContain("This public manual is available without signing in");
+    expect(markup).toContain('aria-label="Manual guides"');
+    expect(markup).toContain('id="manual-tab-warehouse-demo"');
+    expect(markup).toContain('aria-selected="true"');
+    expect(markup.match(/role="tab"/g)).toHaveLength(5);
+    expect(markup).toContain("Office Admin Guide");
+    expect(markup).toContain("Jobsite Supervisor Guide");
+    expect(markup).toContain("Field Worker Guide");
+    expect(markup).toContain("Warehouse Demo Walkthrough");
+    expect(markup).toContain("GPS &amp; Troubleshooting FAQ");
   });
 
-  it.each(["admin", "supervisor", "worker"] as const)(
-    "admits a verified %s and selects their role guide",
-    async (role) => {
-      authorization.requireCompanyRole.mockResolvedValue({ role });
-      const markup = renderToStaticMarkup(await ManualPage());
-      const activeGuideIds = {
-        admin: "office-admin",
-        supervisor: "jobsite-supervisor",
-        worker: "field-worker",
-      } as const;
-      const activeTab = markup.match(/<button[^>]*aria-selected="true"[^>]*>/g);
+  it("provides a direct link back to the public home page", async () => {
+    const markup = renderToStaticMarkup(await ManualPage());
 
-      expect(authorization.requireCompanyRole).toHaveBeenCalledWith([
-        "admin",
-        "supervisor",
-        "worker",
-      ]);
-      expect(markup).toContain('role="tablist"');
-      expect(markup.match(/role="tab"/g)).toHaveLength(5);
-      expect(markup).toContain('role="tabpanel"');
-      expect(activeTab).toHaveLength(1);
-      expect(activeTab?.[0]).toContain(`id="manual-tab-${activeGuideIds[role]}"`);
-      for (const title of [
-        "Office Admin Guide",
-        "Jobsite Supervisor Guide",
-        "Field Worker Guide",
-        "Warehouse Demo Walkthrough",
-        "GPS &amp; Troubleshooting FAQ",
-      ]) {
-        expect(markup).toContain(title);
-      }
-      expect(markup).toContain("<main");
-    },
-  );
-
-  it("directs signed-out visitors to sign in", async () => {
-    authorization.requireCompanyRole.mockRejectedValue(
-      new authorization.AuthorizationError("UNAUTHENTICATED", "Sign in to continue"),
-    );
-    await expect(ManualPage()).rejects.toThrow("REDIRECT /sign-in");
+    expect(markup).toContain('href="/">← Back to home</a>');
   });
 
-  it.each(["FORBIDDEN", "UNAVAILABLE"])(
-    "does not render when membership verification fails: %s",
-    async (code) => {
-      authorization.requireCompanyRole.mockRejectedValue(new authorization.AuthorizationError(code, code));
-      await expect(ManualPage()).rejects.toThrow(code);
-    },
-  );
-
-  it("explains current role boundaries, GPS handling, offline limits, and demo status", async () => {
-    authorization.requireCompanyRole.mockResolvedValue({ role: "worker" });
+  it("explains role boundaries, GPS handling, offline limits, and demo status", async () => {
     const markup = renderToStaticMarkup(await ManualPage());
 
     expect(markup).not.toContain("Planned:");
