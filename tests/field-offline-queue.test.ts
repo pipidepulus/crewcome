@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  assignLegacyQueueSequences,
   flushFieldQueue,
   type CachedFieldShiftSnapshot,
   type FieldQueueStore,
@@ -70,6 +71,50 @@ function punchSubmission(
     },
   };
 }
+
+describe("legacy Field queue migration", () => {
+  it("keeps a clock-in ahead of its clock-out when device timestamps roll back", () => {
+    const clockInBase = punchSubmission(
+      "clock-in",
+      "2026-12-13T10:00:00.000Z",
+    );
+    const clockIn = {
+      ...clockInBase,
+      payload: { ...clockInBase.payload, shiftId: "shift-1" },
+    };
+    const otherPunch = punchSubmission(
+      "other-punch",
+      "2026-12-13T09:59:30.000Z",
+    );
+    const clockOutBase = punchSubmission(
+      "clock-out",
+      "2026-12-13T09:59:00.000Z",
+    );
+    const clockOut = {
+      ...clockOutBase,
+      payload: {
+        ...clockOutBase.payload,
+        action: "clock_out" as const,
+        shiftId: "shift-1",
+      },
+    };
+
+    const migrated = assignLegacyQueueSequences([
+      clockOut,
+      otherPunch,
+      clockIn,
+    ]);
+
+    expect(migrated.map(({ id }) => id)).toEqual([
+      "other-punch",
+      "clock-in",
+      "clock-out",
+    ]);
+    expect(migrated.map(({ queueSequence }) => queueSequence)).toEqual([
+      1, 2, 3,
+    ]);
+  });
+});
 
 describe("flushFieldQueue", () => {
   it("synchronizes one project's submissions in capture order", async () => {

@@ -116,6 +116,75 @@ function compareQueueOrder(
   );
 }
 
+export function assignLegacyQueueSequences(
+  submissions: PendingFieldSubmission[],
+): PendingFieldSubmission[] {
+  const nodes = [...submissions]
+    .sort(compareQueueOrder)
+    .map((submission, originalIndex) => ({
+      submission,
+      originalIndex,
+      predecessors: 0,
+      successors: [] as string[],
+    }));
+  const nodesById = new Map(nodes.map((node) => [node.submission.id, node]));
+  const shifts = new Map<
+    string,
+    { clockIns: typeof nodes; clockOuts: typeof nodes }
+  >();
+
+  for (const node of nodes) {
+    const { submission } = node;
+    if (submission.kind !== "punch") continue;
+    const shiftKey = `${submission.projectId}:${submission.payload.shiftId}`;
+    const shift = shifts.get(shiftKey) ?? { clockIns: [], clockOuts: [] };
+    if (submission.payload.action === "clock_in") {
+      shift.clockIns.push(node);
+    } else {
+      shift.clockOuts.push(node);
+    }
+    shifts.set(shiftKey, shift);
+  }
+
+  for (const { clockIns, clockOuts } of shifts.values()) {
+    for (const clockIn of clockIns) {
+      for (const clockOut of clockOuts) {
+        clockIn.successors.push(clockOut.submission.id);
+        clockOut.predecessors += 1;
+      }
+    }
+  }
+
+  const ready = nodes
+    .filter((node) => node.predecessors === 0)
+    .sort((left, right) => left.originalIndex - right.originalIndex);
+  const ordered = [];
+  while (ready.length > 0) {
+    const next = ready.shift();
+    if (!next) break;
+    ordered.push(next);
+    for (const successorId of next.successors) {
+      const successor = nodesById.get(successorId);
+      if (!successor) {
+        throw new Error("Unable to migrate the Field offline queue.");
+      }
+      successor.predecessors -= 1;
+      if (successor.predecessors === 0) {
+        ready.push(successor);
+        ready.sort((left, right) => left.originalIndex - right.originalIndex);
+      }
+    }
+  }
+
+  if (ordered.length !== nodes.length) {
+    throw new Error("Unable to migrate the Field offline queue.");
+  }
+  return ordered.map(({ submission }, index) => ({
+    ...submission,
+    queueSequence: index + 1,
+  }));
+}
+
 function openFieldDatabase(): Promise<IDBDatabase> {
   if (typeof indexedDB === "undefined") {
     return Promise.reject(
@@ -151,13 +220,12 @@ function openFieldDatabase(): Promise<IDBDatabase> {
           const submissionsRequest: IDBRequest<PendingFieldSubmission[]> =
             submissionsStore.getAll();
           submissionsRequest.onsuccess = () => {
-            const submissions = submissionsRequest.result.sort(compareQueueOrder);
-            submissions.forEach((submission, index) => {
-              submissionsStore.put({
-                ...submission,
-                queueSequence: index + 1,
-              });
-            });
+            const submissions = assignLegacyQueueSequences(
+              submissionsRequest.result,
+            );
+            submissions.forEach((submission) =>
+              submissionsStore.put(submission),
+            );
             metadataStore.put({
               key: QUEUE_SEQUENCE_KEY,
               value: submissions.length,
