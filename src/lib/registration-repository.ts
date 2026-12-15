@@ -65,6 +65,23 @@ export const registrationRepository = {
     if (record.state === "eligible") throw new Error("Registration could not be claimed");
     return record.state;
   },
+  async retryAttempted(userId: string): Promise<"eligible" | "completed" | "revoked"> {
+    if (!userId) throw new Error("Registration user is required");
+    const collection = await receipts();
+    const result = await collection.updateOne(
+      { _id: userId, state: "attempted" },
+      { $set: { state: "eligible" }, $unset: { attemptedAt: "" } },
+      { writeConcern: { w: "majority" } },
+    );
+    if (result.matchedCount === 1) return "eligible";
+
+    const record = await readReceipt(userId);
+    if (!record) throw new Error("Registration receipt is missing");
+    if (record.state === "attempted") {
+      throw new Error("Registration attempt could not be reset");
+    }
+    return record.state;
+  },
   async complete(userId: string, profileId: string): Promise<void> {
     if (!userId || !profileId) throw new Error("Registration and profile identifiers are required");
     const collection = await receipts();

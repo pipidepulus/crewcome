@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   profileCreate: vi.fn(),
   ensureEligible: vi.fn(),
   claim: vi.fn(),
+  retryAttempted: vi.fn(),
   complete: vi.fn(),
   allows: vi.fn(),
   getReceiptState: vi.fn(),
@@ -54,6 +55,7 @@ vi.mock("@/lib/registration-repository", () => ({
   registrationRepository: {
     ensureEligible: mocks.ensureEligible,
     claim: mocks.claim,
+    retryAttempted: mocks.retryAttempted,
     complete: mocks.complete,
     allows: mocks.allows,
     getReceiptState: mocks.getReceiptState,
@@ -157,6 +159,16 @@ beforeEach(() => {
     if (mocks.receiptState !== "eligible") return mocks.receiptState;
     mocks.receiptState = "attempted";
     return "new";
+  });
+  mocks.retryAttempted.mockImplementation(async () => {
+    if (mocks.receiptState === "attempted") {
+      mocks.receiptState = "eligible";
+      return "eligible";
+    }
+    if (mocks.receiptState === "missing") {
+      throw new Error("Registration receipt is missing");
+    }
+    return mocks.receiptState;
   });
   mocks.complete.mockImplementation(async () => {
     mocks.receiptState = "completed";

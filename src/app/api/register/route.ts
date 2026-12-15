@@ -111,6 +111,7 @@ function buildClerkServices(clerkUserId: string) {
     },
     ensureEligible: (userId: string) => registrationRepository.ensureEligible(userId),
     claim: (userId: string) => registrationRepository.claim(userId),
+    retryAttempted: (userId: string) => registrationRepository.retryAttempted(userId),
     createUserProfile: async (
       registeredClerkUserId: string,
       role: "admin" | "supervisor" | "worker",

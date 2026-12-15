@@ -35,6 +35,16 @@ function setup() {
       state = "attempted";
       return "new" as const;
     }),
+    retryAttempted: vi.fn(async () => {
+      if (state === "attempted") {
+        state = "eligible";
+        return "eligible" as const;
+      }
+      if (state === "eligible" || state === "completed" || state === "revoked") {
+        return state;
+      }
+      throw new Error("Registration attempt is no longer retryable");
+    }),
     createUserProfile: vi.fn(async () => {
       profileExists = true;
       return { id: "profile_1" };

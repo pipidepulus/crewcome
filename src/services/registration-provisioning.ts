@@ -58,6 +58,7 @@ export interface RegistrationServices {
   claimFirstAdmin(companyId: string, userId: string): Promise<boolean>;
   ensureEligible(userId: string): Promise<void>;
   claim(userId: string): Promise<"new" | "attempted" | "completed" | "revoked" | "missing">;
+  retryAttempted(userId: string): Promise<"eligible" | "completed" | "revoked">;
   createUserProfile(
     clerkUserId: string,
     role: "admin" | "supervisor" | "worker",
@@ -138,6 +139,24 @@ async function finishRegistration(
   }
 }
 
+async function recoverFailedProvisioning(
+  userId: string,
+  isFirstAdmin: boolean,
+  services: RegistrationServices,
+): Promise<void> {
+  const state = await services.getReceiptState(userId);
+  if (state === "revoked") {
+    await services.removeUserProfile(userId);
+    return;
+  }
+  if (isFirstAdmin && state === "attempted") {
+    const retryState = await services.retryAttempted(userId);
+    if (retryState === "revoked") {
+      await services.removeUserProfile(userId);
+    }
+  }
+}
+
 export async function recoverRegistration(
   userId: string,
   services: Pick<RegistrationServices, "getReceiptState" | "removeUserProfile">,
@@ -166,6 +185,7 @@ export async function provisionRegistration(
     companyId,
     identity.email,
   );
+  const isFirstAdmin = preRegisteredProfile === null;
 
   if (preRegisteredProfile) {
     if (
@@ -219,9 +239,7 @@ export async function provisionRegistration(
     }
   } catch (cause) {
     try {
-      if (await services.getReceiptState(userId) === "revoked") {
-        await services.removeUserProfile(userId);
-      }
+      await recoverFailedProvisioning(userId, isFirstAdmin, services);
     } catch (cleanupError) {
       throw new AggregateError([cause, cleanupError], "Registration failed and cleanup requires review");
     }
@@ -231,9 +249,7 @@ export async function provisionRegistration(
     await finishRegistration(userId, profile.id, services);
   } catch (cause) {
     try {
-      if (await services.getReceiptState(userId) === "revoked") {
-        await services.removeUserProfile(userId);
-      }
+      await recoverFailedProvisioning(userId, isFirstAdmin, services);
     } catch (cleanupError) {
       throw new AggregateError([cause, cleanupError], "Registration failed and cleanup requires review");
     }

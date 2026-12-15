@@ -27,6 +27,23 @@ describe("registration receipts", () => {
     );
   });
 
+  it("reopens only an attempted receipt for a safe retry", async () => {
+    await expect(registrationRepository.retryAttempted("user_1")).resolves.toBe("eligible");
+    expect(database.updateOne).toHaveBeenCalledWith(
+      { _id: "user_1", state: "attempted" },
+      { $set: { state: "eligible" }, $unset: { attemptedAt: "" } },
+      { writeConcern: { w: "majority" } },
+    );
+
+    database.updateOne.mockResolvedValue({ matchedCount: 0 });
+    database.findOne.mockResolvedValue({
+      _id: "user_1",
+      state: "completed",
+      profileId: "profile_1",
+    });
+    await expect(registrationRepository.retryAttempted("user_1")).resolves.toBe("completed");
+  });
+
   it("creates eligibility only when no receipt exists", async () => {
     await expect(registrationRepository.ensureEligible("user_1")).resolves.toBeUndefined();
     expect(database.updateOne).toHaveBeenCalledWith(
