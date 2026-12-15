@@ -59,7 +59,8 @@ function parseLocations(payload: unknown): GeocodeLocation[] {
   });
 }
 
-async function reserveRequestSlot(now: Date): Promise<boolean> {
+async function reserveRequestSlot(): Promise<boolean> {
+  const now = new Date();
   const nextAllowedAt = new Date(now.getTime() + REQUEST_INTERVAL_MS);
   const updated = await NominatimRequestGate.findOneAndUpdate(
     {
@@ -108,7 +109,7 @@ export async function lookupJobsiteAddress(
     return { ok: true, locations: cached.locations };
   }
 
-  if (!(await reserveRequestSlot(now))) {
+  if (!(await reserveRequestSlot())) {
     return {
       ok: false,
       status: 429,

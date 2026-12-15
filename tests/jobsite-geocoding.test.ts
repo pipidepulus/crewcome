@@ -44,6 +44,7 @@ describe("jobsite geocoding service", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it("uses a fresh cached result without calling Nominatim", async () => {
@@ -119,6 +120,28 @@ describe("jobsite geocoding service", () => {
         },
       }),
       expect.objectContaining({ upsert: true }),
+    );
+  });
+
+  it("starts the shared request interval after the cache lookup completes", async () => {
+    vi.useFakeTimers();
+    const cacheStartedAt = new Date("2026-01-01T00:00:00.000Z");
+    const cacheCompletedAt = new Date(cacheStartedAt.getTime() + 100);
+    vi.setSystemTime(cacheStartedAt);
+    mocks.cacheFindOne.mockReturnValue({
+      lean: vi.fn().mockImplementation(async () => {
+        vi.setSystemTime(cacheCompletedAt);
+        return null;
+      }),
+    });
+    fetchMock.mockResolvedValue(new Response("[]", { status: 200 }));
+
+    await lookupJobsiteAddress("123 Jobsite Avenue 60601 IL");
+
+    expect(mocks.requestGateCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nextAllowedAt: new Date(cacheCompletedAt.getTime() + 1000),
+      }),
     );
   });
 
