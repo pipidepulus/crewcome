@@ -1,0 +1,148 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  cacheFindOne: vi.fn(),
+  cacheFindOneAndUpdate: vi.fn(),
+  requestGateFindOneAndUpdate: vi.fn(),
+  requestGateCreate: vi.fn(),
+  ensureGeocodeCacheIndexes: vi.fn(),
+}));
+
+vi.mock("../src/lib/models/geocode-cache", () => ({
+  GeocodeCache: {
+    findOne: mocks.cacheFindOne,
+    findOneAndUpdate: mocks.cacheFindOneAndUpdate,
+  },
+  NominatimRequestGate: {
+    findOneAndUpdate: mocks.requestGateFindOneAndUpdate,
+    create: mocks.requestGateCreate,
+  },
+  ensureGeocodeCacheIndexes: mocks.ensureGeocodeCacheIndexes,
+}));
+
+import { lookupJobsiteAddress } from "../src/services/jobsite-geocoding";
+
+const fetchMock = vi.fn<typeof fetch>();
+
+describe("jobsite geocoding service", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal("fetch", fetchMock);
+    mocks.cacheFindOne.mockReturnValue({
+      lean: vi.fn().mockResolvedValue(null),
+    });
+    mocks.cacheFindOneAndUpdate.mockReturnValue({
+      lean: vi.fn().mockResolvedValue(null),
+    });
+    mocks.requestGateFindOneAndUpdate.mockReturnValue({
+      lean: vi.fn().mockResolvedValue(null),
+    });
+    mocks.requestGateCreate.mockResolvedValue({});
+    mocks.ensureGeocodeCacheIndexes.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("uses a fresh cached result without calling Nominatim", async () => {
+    const locations = [
+      {
+        latitude: 41.88,
+        longitude: -87.63,
+        displayName: "123 Jobsite Avenue, Chicago, Illinois",
+      },
+    ];
+    mocks.cacheFindOne.mockReturnValue({
+      lean: vi.fn().mockResolvedValue({
+        locations,
+        expiresAt: new Date(Date.now() + 60_000),
+      }),
+    });
+
+    await expect(
+      lookupJobsiteAddress("123 Jobsite Avenue 60601 IL"),
+    ).resolves.toEqual({ ok: true, locations });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mocks.requestGateCreate).not.toHaveBeenCalled();
+  });
+
+  it("uses the shared request slot, calls Nominatim with a timeout, and caches matches", async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify([
+          {
+            lat: "41.88",
+            lon: "-87.63",
+            display_name: "123 Jobsite Avenue, Chicago, Illinois",
+          },
+        ]),
+        { status: 200 },
+      ),
+    );
+
+    const result = await lookupJobsiteAddress("123 Jobsite Avenue 60601 IL");
+
+    expect(result).toEqual({
+      ok: true,
+      locations: [
+        {
+          latitude: 41.88,
+          longitude: -87.63,
+          displayName: "123 Jobsite Avenue, Chicago, Illinois",
+        },
+      ],
+    });
+    expect(timeoutSpy).toHaveBeenCalledWith(5000);
+    const requestUrl = new URL(String(fetchMock.mock.calls[0][0]));
+    expect(requestUrl.origin).toBe("https://nominatim.openstreetmap.org");
+    expect(requestUrl.pathname).toBe("/search");
+    expect(requestUrl.searchParams.get("format")).toBe("jsonv2");
+    expect(requestUrl.searchParams.get("countrycodes")).toBe("us");
+    expect(requestUrl.searchParams.get("limit")).toBe("5");
+    expect(requestUrl.searchParams.get("q")).toBe(
+      "123 Jobsite Avenue 60601 IL",
+    );
+    expect(fetchMock.mock.calls[0][1]?.headers).toMatchObject({
+      Accept: "application/json",
+      "User-Agent": expect.stringContaining("Crewcome"),
+    });
+    expect(mocks.cacheFindOneAndUpdate).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({
+        $set: {
+          locations: result.ok ? result.locations : [],
+          expiresAt: expect.any(Date),
+        },
+      }),
+      expect.objectContaining({ upsert: true }),
+    );
+  });
+
+  it("does not exceed the shared request limit when another instance owns the slot", async () => {
+    mocks.requestGateCreate.mockRejectedValue(
+      Object.assign(new Error("duplicate key"), { code: 11000 }),
+    );
+
+    await expect(
+      lookupJobsiteAddress("123 Jobsite Avenue 60601 IL"),
+    ).resolves.toMatchObject({ ok: false, status: 429 });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("returns a recoverable result when the upstream request fails", async () => {
+    const logError = vi.spyOn(console, "error").mockImplementation(() => {});
+    fetchMock.mockRejectedValue(new Error("Network unavailable"));
+
+    await expect(
+      lookupJobsiteAddress("123 Jobsite Avenue 60601 IL"),
+    ).resolves.toMatchObject({ ok: false, status: 503 });
+
+    expect(logError).toHaveBeenCalled();
+    expect(mocks.cacheFindOneAndUpdate).not.toHaveBeenCalled();
+  });
+});

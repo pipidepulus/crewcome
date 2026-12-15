@@ -103,6 +103,7 @@ export interface Project {
   companyId: string;
   name: string;
   code: string;
+  address?: string;                  // Optional jobsite address used for map lookup
   status: "planning" | "active" | "completed" | "archived";
   isDemoSeed: boolean;               // true for the 40,000 SF Warehouse Demo
   usZipCode: string;                 // Used for USA material supplier pricing

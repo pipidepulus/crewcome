@@ -1,15 +1,26 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { ProjectGeofenceEditor } from "@/components/admin/project-geofence-editor";
+import {
+  CrewMemberForm,
+  type CrewProfile,
+} from "@/components/admin/crew-member-form";
 import type { ProjectPolygon } from "@/lib/models/project";
-import { WORKER_TYPES, type WorkerType } from "@/lib/worker-types";
+import {
+  WORKER_TYPES,
+  formatWorkerTypeLabel,
+  type WorkerType,
+} from "@/lib/worker-types";
 
 export interface ProjectSetupProfile {
   id: string;
-  clerkUserId: string;
+  name: string;
+  email: string;
   role: "supervisor" | "worker";
+  isActive?: boolean;
+  trade?: WorkerType;
   workerType?: WorkerType;
 }
 
@@ -17,6 +28,7 @@ export interface ProjectSetupProject {
   id: string;
   name: string;
   code: string;
+  address?: string;
   usZipCode: string;
   usStateCode: string;
   timeZone: string;
@@ -33,11 +45,60 @@ export interface ProjectSetupProject {
   updatedAt: string;
 }
 
-function workerTypeLabel(workerType: WorkerType): string {
-  return workerType
-    .split("_")
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+interface JobsiteGeocodeLocation {
+  latitude: number;
+  longitude: number;
+  displayName: string;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+export function buildJobsiteGeocodeQuery(
+  address: string,
+  zipCode: string,
+  stateCode: string,
+): string {
+  return [address.trim(), zipCode.trim(), stateCode.trim().toUpperCase()]
+    .filter(Boolean)
     .join(" ");
+}
+
+function readGeocodeLocations(
+  payload: unknown,
+): JobsiteGeocodeLocation[] | null {
+  if (!isRecord(payload) || !Array.isArray(payload.locations)) return null;
+
+  const locations = payload.locations.flatMap((location) => {
+    if (
+      !isRecord(location) ||
+      typeof location.latitude !== "number" ||
+      !Number.isFinite(location.latitude) ||
+      location.latitude < -90 ||
+      location.latitude > 90 ||
+      typeof location.longitude !== "number" ||
+      !Number.isFinite(location.longitude) ||
+      location.longitude < -180 ||
+      location.longitude > 180 ||
+      typeof location.displayName !== "string" ||
+      location.displayName.trim().length === 0
+    ) {
+      return [];
+    }
+
+    return [
+      {
+        latitude: location.latitude,
+        longitude: location.longitude,
+        displayName: location.displayName,
+      },
+    ];
+  });
+
+  return payload.locations.length > 0 && locations.length === 0
+    ? null
+    : locations;
 }
 
 function readApiError(payload: unknown): string | null {
@@ -72,6 +133,7 @@ export function ProjectSetupForm({
   initialProject?: ProjectSetupProject;
 }) {
   const router = useRouter();
+  const formRef = useRef<HTMLFormElement | null>(null);
   const [supervisorId, setSupervisorId] = useState(
     initialProject?.supervisorId ?? "",
   );
@@ -93,13 +155,23 @@ export function ProjectSetupForm({
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const [locationStatus, setLocationStatus] = useState<string | null>(null);
+  const [referenceLocation, setReferenceLocation] =
+    useState<JobsiteGeocodeLocation | null>(null);
+  const [locating, setLocating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [crewDialogOpen, setCrewDialogOpen] = useState(false);
   const [expectedUpdatedAt, setExpectedUpdatedAt] = useState(
     initialProject?.updatedAt ?? "",
   );
+  const [availableProfiles, setAvailableProfiles] =
+    useState<ProjectSetupProfile[]>(teamProfiles);
   const isEditing = initialProject !== undefined;
-  const supervisors = teamProfiles.filter(({ role }) => role === "supervisor");
-  const workers = teamProfiles.filter(({ role }) => role === "worker");
+  const supervisors = availableProfiles.filter(
+    ({ role }) => role === "supervisor",
+  );
+  const workers = availableProfiles.filter(({ role }) => role === "worker");
 
   function toggleWorker(workerId: string): void {
     setAssignedWorkerIds((current) =>
@@ -107,6 +179,65 @@ export function ProjectSetupForm({
         ? current.filter((id) => id !== workerId)
         : [...current, workerId],
     );
+  }
+
+  async function handleLocateOnMap(): Promise<void> {
+    const form = formRef.current;
+    if (!form) {
+      setLocationError("The project form is not available.");
+      return;
+    }
+
+    const formData = new FormData(form);
+    const query = buildJobsiteGeocodeQuery(
+      String(formData.get("address") ?? ""),
+      String(formData.get("usZipCode") ?? ""),
+      String(formData.get("usStateCode") ?? ""),
+    );
+    if (!query) {
+      setLocationStatus(null);
+      setLocationError("Enter a site address, ZIP code, or state to locate.");
+      return;
+    }
+
+    setLocationError(null);
+    setLocationStatus(null);
+    setLocating(true);
+    try {
+      const response = await fetch(
+        `/api/admin/geocode?q=${encodeURIComponent(query)}`,
+        { cache: "no-store" },
+      );
+      const payload: unknown = await response.json();
+      if (!response.ok) {
+        throw new Error(
+          readApiError(payload) ?? "Unable to locate the jobsite address.",
+        );
+      }
+
+      const locations = readGeocodeLocations(payload);
+      if (!locations) {
+        throw new Error("The geocoding service returned an invalid response.");
+      }
+      const location = locations[0];
+      if (!location) {
+        setLocationStatus(
+          "No location match found. You can continue drawing the perimeter manually.",
+        );
+        return;
+      }
+
+      setReferenceLocation(location);
+      setLocationStatus(`Map centered on ${location.displayName}.`);
+    } catch (cause) {
+      setLocationError(
+        cause instanceof Error
+          ? cause.message
+          : "Unable to locate the jobsite address. You can continue using the map manually.",
+      );
+    } finally {
+      setLocating(false);
+    }
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -134,7 +265,9 @@ export function ProjectSetupForm({
       if (!value) continue;
       const rate = Number(value);
       if (!Number.isFinite(rate) || rate <= 0) {
-        setErrorMessage(`${workerTypeLabel(workerType)} rate must be positive.`);
+        setErrorMessage(
+          `${formatWorkerTypeLabel(workerType)} rate must be positive.`,
+        );
         return;
       }
       laborRatesUsd[workerType] = rate;
@@ -146,10 +279,11 @@ export function ProjectSetupForm({
           laborRatesUsd[workerType] === undefined
         ) {
           setErrorMessage(
-            `${workerTypeLabel(workerType)} has an existing rate that cannot be removed. Enter a replacement rate instead.`,
+            `${formatWorkerTypeLabel(workerType)} has an existing rate that cannot be removed. Enter a replacement rate instead.`,
           );
           return;
         }
+
       }
     }
 
@@ -158,6 +292,7 @@ export function ProjectSetupForm({
       const projectInput = {
         name: formData.get("name"),
         code: formData.get("code"),
+        address: String(formData.get("address") ?? ""),
         usZipCode: formData.get("usZipCode"),
         usStateCode: String(formData.get("usStateCode")).toUpperCase(),
         timeZone: formData.get("timeZone"),
@@ -223,8 +358,41 @@ export function ProjectSetupForm({
     }
   }
 
+  function handleCrewMemberCreated(member: CrewProfile): void {
+    if (member.role !== "supervisor" && member.role !== "worker") {
+      setErrorMessage("Only supervisors and workers can be added to a project.");
+      return;
+    }
+
+    const profile: ProjectSetupProfile = {
+      id: member.id,
+      name: member.name,
+      email: member.email,
+      role: member.role,
+      isActive: true,
+      ...(member.trade ? { trade: member.trade } : {}),
+      ...(member.workerType ? { workerType: member.workerType } : {}),
+    };
+    setAvailableProfiles((current) => [...current, profile]);
+    if (member.role === "supervisor" && !supervisorId) {
+      setSupervisorId(member.id);
+    }
+    if (member.role === "worker") {
+      setAssignedWorkerIds((current) =>
+        current.includes(member.id) ? current : [...current, member.id],
+      );
+    }
+    setErrorMessage(null);
+    setCrewDialogOpen(false);
+  }
+
   return (
-    <form className="space-y-6" onSubmit={handleSubmit}>
+    <>
+      <form
+        ref={formRef}
+        className="space-y-6"
+        onSubmit={handleSubmit}
+      >
       <header className="space-y-2">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
           {isEditing ? "Project settings" : "Project builder"}
@@ -276,6 +444,35 @@ export function ProjectSetupForm({
             className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm uppercase outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
+        <label className="space-y-2 text-sm font-medium md:col-span-2">
+          Site address
+          <input
+            name="address"
+            maxLength={240}
+            placeholder="123 Jobsite Avenue"
+            defaultValue={initialProject?.address}
+            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </label>
+        <div className="flex flex-wrap items-center gap-3 md:col-span-2">
+          <button
+            type="button"
+            onClick={handleLocateOnMap}
+            disabled={locating}
+            className="inline-flex min-h-9 items-center rounded-md border border-input px-3 text-xs font-semibold hover:bg-muted disabled:opacity-50"
+          >
+            {locating ? "Locating..." : "Locate on map"}
+          </button>
+          {locationError ? (
+            <p role="alert" className="text-xs text-destructive">
+              {locationError}
+            </p>
+          ) : locationStatus ? (
+            <p role="status" className="text-xs text-muted-foreground">
+              {locationStatus}
+            </p>
+          ) : null}
+        </div>
         <label className="space-y-2 text-sm font-medium">
           ZIP code
           <input
@@ -323,7 +520,16 @@ export function ProjectSetupForm({
 
       <section className="grid gap-5 lg:grid-cols-2">
         <fieldset className="space-y-3 rounded-lg border border-border bg-card p-5 shadow-sm">
-          <legend className="px-1 text-sm font-semibold">Project crew</legend>
+          <legend className="flex w-full items-center justify-between gap-3 px-1 text-sm font-semibold">
+            <span>Project crew</span>
+            <button
+              type="button"
+              onClick={() => setCrewDialogOpen(true)}
+              className="inline-flex min-h-9 items-center rounded-md border border-input px-3 text-xs font-semibold hover:bg-muted"
+            >
+              + Add supervisor / worker
+            </button>
+          </legend>
           <label className="space-y-2 text-sm font-medium">
             Select one supervisor
             <select
@@ -336,7 +542,9 @@ export function ProjectSetupForm({
               <option value="">Choose a company supervisor</option>
               {supervisors.map((profile) => (
                 <option key={profile.id} value={profile.id}>
-                  {profile.clerkUserId}
+                  {profile.name}
+                  {profile.isActive === false ? " (inactive)" : ""} (
+                  {profile.email})
                 </option>
               ))}
             </select>
@@ -344,7 +552,7 @@ export function ProjectSetupForm({
           {supervisors.length === 0 ? (
             <p className="text-xs text-muted-foreground">
               No supervisor profiles are available in this company. Add a
-              supervisor profile, then reload this page.
+              supervisor profile using the button above.
             </p>
           ) : null}
           <div className="space-y-2">
@@ -355,7 +563,9 @@ export function ProjectSetupForm({
               </p>
             ) : (
               <ul className="max-h-48 space-y-2 overflow-auto">
-                {workers.map((profile) => (
+                {workers.map((profile) => {
+                  const trade = profile.trade ?? profile.workerType;
+                  return (
                   <li key={profile.id}>
                     <label className="flex items-start gap-3 rounded-md border border-border px-3 py-2 text-sm hover:bg-muted/40">
                       <input
@@ -366,17 +576,26 @@ export function ProjectSetupForm({
                       />
                       <span className="min-w-0">
                         <span className="block truncate font-medium">
-                          {profile.clerkUserId}
+                          {profile.name}
                         </span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {profile.email}
+                        </span>
+                        {profile.isActive === false ? (
+                          <span className="block text-xs text-destructive">
+                            Inactive - remove from this project
+                          </span>
+                        ) : null}
                         <span className="text-xs text-muted-foreground">
-                          {profile.workerType
-                            ? workerTypeLabel(profile.workerType)
+                          {trade
+                            ? formatWorkerTypeLabel(trade)
                             : "Worker type not set"}
                         </span>
                       </span>
                     </label>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             )}
           </div>
@@ -402,7 +621,7 @@ export function ProjectSetupForm({
                 key={workerType}
                 className="space-y-1.5 text-xs font-medium"
               >
-                {workerTypeLabel(workerType)}
+                {formatWorkerTypeLabel(workerType)}
                 <span className="flex items-center rounded-md border border-input bg-background px-3">
                   <span className="text-muted-foreground">$</span>
                   <input
@@ -410,7 +629,7 @@ export function ProjectSetupForm({
                     min="0.01"
                     step="0.01"
                     inputMode="decimal"
-                    aria-label={`${workerTypeLabel(workerType)} hourly rate`}
+                    aria-label={`${formatWorkerTypeLabel(workerType)} hourly rate`}
                     value={laborRates[workerType] ?? ""}
                     onChange={(event) =>
                       setLaborRates((current) => ({
@@ -431,6 +650,9 @@ export function ProjectSetupForm({
         <ProjectGeofenceEditor
           polygon={geofence}
           onPolygonChange={setGeofence}
+          referenceLocation={referenceLocation}
+          onLocateOnMap={handleLocateOnMap}
+          isLocating={locating}
         />
       </section>
 
@@ -452,6 +674,33 @@ export function ProjectSetupForm({
               : "Create project"}
         </button>
       </footer>
-    </form>
+      </form>
+      {crewDialogOpen ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="quick-add-crew-title"
+          className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-background/80 p-4 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-lg rounded-xl border border-border bg-card p-5 shadow-xl">
+            <div className="mb-4 flex items-start justify-between gap-4">
+              <div>
+                <h2 id="quick-add-crew-title" className="text-lg font-semibold">
+                  Add project crew
+                </h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  The profile will appear in the crew selectors immediately.
+                </p>
+              </div>
+            </div>
+            <CrewMemberForm
+              onCreated={handleCrewMemberCreated}
+              onCancel={() => setCrewDialogOpen(false)}
+              submitLabel="Add to project"
+            />
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }

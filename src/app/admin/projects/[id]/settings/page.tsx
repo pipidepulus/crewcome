@@ -26,29 +26,52 @@ export default async function AdminProjectSettingsPage({
   );
   await connectMongo();
 
-  const [project, profiles, workPackages] = await Promise.all([
-    Project.findOne({
-      _id: access.projectId,
-      companyId: access.companyId,
-    }).lean(),
+  const project = await Project.findOne({
+    _id: access.projectId,
+    companyId: access.companyId,
+  }).lean();
+  if (!project) notFound();
+
+  const [profiles, workPackages] = await Promise.all([
     UserProfile.find({
       companyId: access.companyId,
-      role: { $in: ["supervisor", "worker"] },
+      $or: [
+        {
+          role: { $in: ["supervisor", "worker"] },
+          isActive: { $ne: false },
+        },
+        {
+          _id: {
+            $in: [
+              project.supervisorId,
+              ...(project.assignedWorkerIds ?? []),
+            ],
+          },
+        },
+      ],
     })
-      .select("_id clerkUserId role workerType")
-      .sort({ role: 1, clerkUserId: 1 })
+      .select("_id name email role trade workerType isActive")
+      .sort({ role: 1, name: 1 })
       .lean(),
     WorkPackage.find({ projectId: access.projectId }).lean(),
   ]);
-  if (!project) notFound();
 
   const teamProfiles = profiles.flatMap((profile) =>
     profile.role === "supervisor" || profile.role === "worker"
       ? [
           {
             id: profile._id.toString(),
-            clerkUserId: profile.clerkUserId,
+            name:
+              typeof profile.name === "string" && profile.name.trim()
+                ? profile.name.trim()
+                : "Legacy profile",
+            email:
+              typeof profile.email === "string" && profile.email.trim()
+                ? profile.email.trim()
+                : "Email unavailable",
             role: profile.role,
+            isActive: profile.isActive !== false,
+            trade: profile.trade,
             workerType: profile.workerType,
           },
         ]
@@ -80,6 +103,7 @@ export default async function AdminProjectSettingsPage({
           id: project._id,
           name: project.name,
           code: project.code,
+          address: project.address,
           usZipCode: project.usZipCode,
           usStateCode: project.usStateCode,
           timeZone: project.timeZone,

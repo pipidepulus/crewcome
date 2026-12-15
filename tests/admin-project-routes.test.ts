@@ -118,11 +118,13 @@ describe("admin project collection route", () => {
       _id: projectInput.supervisorId,
       companyId: "company_1",
       role: "supervisor",
+      isActive: { $ne: false },
     });
     expect(mocks.userProfileFind).toHaveBeenCalledWith({
       _id: { $in: projectInput.assignedWorkerIds },
       companyId: "company_1",
       role: "worker",
+      isActive: { $ne: false },
     });
     expect(mocks.projectCreate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -136,6 +138,31 @@ describe("admin project collection route", () => {
     );
   });
 
+  it("persists the optional site address on project creation", async () => {
+    const supervisor = { _id: projectInput.supervisorId };
+    const findOneLean = vi.fn().mockResolvedValue(supervisor);
+    const findLean = vi.fn().mockResolvedValue([]);
+    mocks.userProfileFindOne.mockReturnValue({ lean: findOneLean });
+    mocks.userProfileFind.mockReturnValue({ lean: findLean });
+    mocks.projectCreate.mockResolvedValue({
+      _id: "project_1",
+      companyId: "company_1",
+    });
+
+    const response = await POST(
+      requestWithJson("POST", {
+        ...projectInput,
+        assignedWorkerIds: [],
+        address: "123 Jobsite Avenue",
+      }),
+    );
+
+    expect(response.status).toBe(201);
+    expect(mocks.projectCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ address: "123 Jobsite Avenue" }),
+    );
+  });
+
   it("rejects a supervisor outside the current company", async () => {
     mocks.userProfileFindOne.mockReturnValue({
       lean: vi.fn().mockResolvedValue(null),
@@ -144,6 +171,28 @@ describe("admin project collection route", () => {
     const response = await POST(requestWithJson("POST", projectInput));
 
     expect(response.status).toBe(400);
+    expect(mocks.projectCreate).not.toHaveBeenCalled();
+  });
+
+  it("does not create projects with inactive crew members", async () => {
+    mocks.userProfileFindOne.mockReturnValue({
+      lean: vi.fn().mockResolvedValue({ _id: projectInput.supervisorId }),
+    });
+    mocks.userProfileFind.mockReturnValue({
+      lean: vi.fn().mockResolvedValue([]),
+    });
+
+    const response = await POST(
+      requestWithJson("POST", projectInput),
+    );
+
+    expect(response.status).toBe(400);
+    expect(mocks.userProfileFind).toHaveBeenCalledWith({
+      _id: { $in: projectInput.assignedWorkerIds },
+      companyId: "company_1",
+      role: "worker",
+      isActive: { $ne: false },
+    });
     expect(mocks.projectCreate).not.toHaveBeenCalled();
   });
 });

@@ -13,6 +13,7 @@ export interface ProjectDocument extends Document<string> {
   companyId: string;
   name: string;
   code: string;
+  address?: string;
   status: ProjectStatus;
   isDemoSeed: boolean;
   usZipCode: string;
@@ -113,6 +114,7 @@ const projectSchema = new Schema<ProjectDocument>(
     companyId: { type: String, required: true, index: true },
     name: { type: String, required: true, trim: true },
     code: { type: String, required: true, trim: true },
+    address: { type: String, trim: true, maxlength: 240 },
     status: {
       type: String,
       required: true,

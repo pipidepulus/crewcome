@@ -2,7 +2,11 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { WORKER_TYPES, type WorkerType } from "@/lib/worker-types";
+import {
+  WORKER_TYPES,
+  formatWorkerTypeLabel,
+  type WorkerType,
+} from "@/lib/worker-types";
 
 type WorkPackageUnit = "CY" | "SF" | "ST" | "LF" | "EA";
 
@@ -22,13 +26,6 @@ export interface AdminWorkPackage {
 interface WorkPackageSubZone {
   zoneId: string;
   name: string;
-}
-
-function workerTypeLabel(workerType: WorkerType): string {
-  return workerType
-    .split("_")
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(" ");
 }
 
 function readApiError(payload: unknown): string | null {
@@ -209,7 +206,7 @@ function WorkPackageEditor({
             <option value="">Not set</option>
             {WORKER_TYPES.map((workerType) => (
               <option key={workerType} value={workerType}>
-                {workerTypeLabel(workerType)}
+                {formatWorkerTypeLabel(workerType)}
               </option>
             ))}
           </select>
@@ -344,7 +341,7 @@ export function WorkPackageManager({
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {workPackage.primaryWorkerType
-                      ? workerTypeLabel(workPackage.primaryWorkerType)
+                      ? formatWorkerTypeLabel(workPackage.primaryWorkerType)
                       : "Primary worker type not set"}
                     {" · "}
                     {workPackage.activityWindowStart.slice(0, 10)}

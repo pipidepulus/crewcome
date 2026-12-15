@@ -163,11 +163,19 @@ describe("admin project settings route", () => {
       _id: supervisorId,
       companyId: "company_1",
       role: "supervisor",
+      $or: [
+        { isActive: { $ne: false } },
+        { _id: supervisorId },
+      ],
     });
     expect(mocks.userProfileFind).toHaveBeenCalledWith({
       _id: { $in: [workerId] },
       companyId: "company_1",
       role: "worker",
+      $or: [
+        { isActive: { $ne: false } },
+        { _id: { $in: [workerId] } },
+      ],
     });
 
     const [filter, update] = mocks.projectFindOneAndUpdate.mock.calls[0];
@@ -213,6 +221,17 @@ describe("admin project settings route", () => {
     expect(update.$push.laborRateHistory.$each).toHaveLength(2);
   });
 
+  it("persists an optional site address when saving project settings", async () => {
+    const response = await PATCH(
+      settingsRequest(settingsInput({ address: "123 Jobsite Avenue" })),
+      { params: Promise.resolve({ id: "project_1" }) },
+    );
+
+    expect(response.status).toBe(200);
+    const [, update] = mocks.projectFindOneAndUpdate.mock.calls[0];
+    expect(update.$set).toHaveProperty("address", "123 Jobsite Avenue");
+  });
+
   it("rejects team members outside the project company without updating", async () => {
     mocks.userProfileFindOne.mockReturnValue({
       lean: vi.fn().mockResolvedValue(null),
@@ -224,6 +243,30 @@ describe("admin project settings route", () => {
     );
 
     expect(response.status).toBe(400);
+    expect(mocks.projectFindOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it("rejects adding inactive workers not already assigned to the project", async () => {
+    const inactiveWorkerId = "cccccccccccccccccccccccc";
+    mocks.userProfileFind.mockReturnValue({
+      lean: vi.fn().mockResolvedValue([]),
+    });
+
+    const response = await PATCH(
+      settingsRequest(settingsInput({ assignedWorkerIds: [inactiveWorkerId] })),
+      { params: Promise.resolve({ id: "project_1" }) },
+    );
+
+    expect(response.status).toBe(400);
+    expect(mocks.userProfileFind).toHaveBeenCalledWith({
+      _id: { $in: [inactiveWorkerId] },
+      companyId: "company_1",
+      role: "worker",
+      $or: [
+        { isActive: { $ne: false } },
+        { _id: { $in: [workerId] } },
+      ],
+    });
     expect(mocks.projectFindOneAndUpdate).not.toHaveBeenCalled();
   });
 

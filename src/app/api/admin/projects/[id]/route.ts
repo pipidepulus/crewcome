@@ -78,6 +78,10 @@ export async function PATCH(
       _id: input.supervisorId,
       companyId: access.companyId,
       role: "supervisor",
+      $or: [
+        { isActive: { $ne: false } },
+        { _id: project.supervisorId },
+      ],
     }).lean();
     if (!supervisor) {
       return Response.json(
@@ -93,6 +97,10 @@ export async function PATCH(
             _id: { $in: input.assignedWorkerIds },
             companyId: access.companyId,
             role: "worker",
+            $or: [
+              { isActive: { $ne: false } },
+              { _id: { $in: project.assignedWorkerIds } },
+            ],
           }).lean();
     if (workers.length !== input.assignedWorkerIds.length) {
       return Response.json(
@@ -125,6 +133,7 @@ export async function PATCH(
       $set: {
         name: input.name,
         code: input.code,
+        ...(input.address ? { address: input.address } : {}),
         usZipCode: input.usZipCode,
         usStateCode: input.usStateCode,
         timeZone: input.timeZone,
@@ -135,6 +144,7 @@ export async function PATCH(
         subZones: input.subZones,
         laborRatesUsd,
       },
+      ...(!input.address ? { $unset: { address: "" } } : {}),
     };
 
     if (project.timeZone !== input.timeZone) {

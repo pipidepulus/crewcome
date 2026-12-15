@@ -6,27 +6,55 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: navigation.push }),
 }));
 vi.mock("../src/components/admin/project-geofence-editor", () => ({
-  ProjectGeofenceEditor: () => (
-    <div role="region" aria-label="Project perimeter drawing map" />
+  ProjectGeofenceEditor: ({
+    onLocateOnMap,
+  }: {
+    onLocateOnMap: () => void;
+  }) => (
+    <div>
+      <button type="button" onClick={onLocateOnMap}>
+        Locate on map
+      </button>
+      <div role="region" aria-label="Project perimeter drawing map" />
+    </div>
   ),
 }));
 
-import { ProjectSetupForm } from "../src/components/admin/project-setup-form";
+import {
+  buildJobsiteGeocodeQuery,
+  ProjectSetupForm,
+} from "../src/components/admin/project-setup-form";
 
 describe("project setup form", () => {
   const teamProfiles = [
     {
       id: "aaaaaaaaaaaaaaaaaaaaaaaa",
-      clerkUserId: "user_supervisor",
+      name: "Field Supervisor",
+      email: "supervisor@example.com",
       role: "supervisor" as const,
     },
     {
       id: "bbbbbbbbbbbbbbbbbbbbbbbb",
-      clerkUserId: "user_worker",
+      name: "Concrete Worker",
+      email: "worker@example.com",
       role: "worker" as const,
+      trade: "general_laborer" as const,
       workerType: "general_laborer" as const,
     },
   ];
+
+  it.each([
+    ["123 Jobsite Avenue", "60601", "il", "123 Jobsite Avenue 60601 IL"],
+    ["", "", "il", "IL"],
+    ["", "", "", ""],
+  ])(
+    "builds a lookup query from the provided address fields",
+    (address, zipCode, stateCode, expected) => {
+      expect(buildJobsiteGeocodeQuery(address, zipCode, stateCode)).toBe(
+        expected,
+      );
+    },
+  );
 
   it("collects project details, one supervisor, crew, rates, and a perimeter", () => {
     const markup = renderToStaticMarkup(
@@ -35,14 +63,20 @@ describe("project setup form", () => {
 
     expect(markup).toContain("Project name");
     expect(markup).toContain("Project code");
+    expect(markup).toContain("Site address");
+    expect(markup).toContain("name=\"address\"");
+    expect(markup).toContain("Locate on map");
     expect(markup).toContain("ZIP code");
     expect(markup).toContain("State");
     expect(markup).toContain("Project time zone");
     expect(markup).toContain("Project perimeter drawing map");
     expect(markup).toContain("Select one supervisor");
-    expect(markup).toContain("user_supervisor");
-    expect(markup).toContain("user_worker");
+    expect(markup).toContain("Field Supervisor");
+    expect(markup).toContain("supervisor@example.com");
+    expect(markup).toContain("Concrete Worker");
+    expect(markup).toContain("worker@example.com");
     expect(markup).toContain("General Laborer");
+    expect(markup).toContain("+ Add supervisor / worker");
     expect(markup).toContain("Create project");
   });
 
@@ -54,6 +88,7 @@ describe("project setup form", () => {
           id: "project_1",
           name: "Warehouse",
           code: "WH-01",
+          address: "123 Jobsite Avenue",
           usZipCode: "60601",
           usStateCode: "IL",
           timeZone: "America/Chicago",
@@ -81,6 +116,7 @@ describe("project setup form", () => {
     expect(markup).toContain("Project settings");
     expect(markup).toContain('value="Warehouse"');
     expect(markup).toContain('value="WH-01"');
+    expect(markup).toContain('value="123 Jobsite Avenue"');
     expect(markup).toContain('value="60601"');
     expect(markup).toContain('value="IL"');
     expect(markup).toContain('value="America/Chicago"');

@@ -3,6 +3,7 @@
 import { startTransition, useEffect, useRef, useState } from "react";
 import {
   Map as MapLibreMap,
+  Marker,
   NavigationControl,
   ScaleControl,
   setWorkerUrl,
@@ -41,6 +42,11 @@ interface GeofenceFeature {
 interface GeofenceFeatureCollection {
   type: "FeatureCollection";
   features: GeofenceFeature[];
+}
+
+interface ReferenceLocation {
+  latitude: number;
+  longitude: number;
 }
 
 function createDrawingData(
@@ -89,12 +95,19 @@ function getVertices(polygon: ProjectPolygon | null): ProjectCoordinate[] {
 export function ProjectGeofenceEditor({
   polygon,
   onPolygonChange,
+  referenceLocation,
+  onLocateOnMap,
+  isLocating,
 }: {
   polygon: ProjectPolygon | null;
   onPolygonChange: (polygon: ProjectPolygon | null) => void;
+  referenceLocation: ReferenceLocation | null;
+  onLocateOnMap: () => void;
+  isLocating: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMapType | null>(null);
+  const referenceMarkerRef = useRef<Marker | null>(null);
   const mapStyleRef = useRef<MapStyleMode>("map");
   const verticesRef = useRef<ProjectCoordinate[]>(getVertices(polygon));
   const onPolygonChangeRef = useRef(onPolygonChange);
@@ -215,10 +228,28 @@ export function ProjectGeofenceEditor({
       disposed = true;
       map.off("click", addVertex);
       stopObservingResize();
+      referenceMarkerRef.current?.remove();
+      referenceMarkerRef.current = null;
       map.remove();
       mapRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !referenceLocation) return;
+
+    const center: ProjectCoordinate = [
+      referenceLocation.longitude,
+      referenceLocation.latitude,
+    ];
+    map.flyTo({ center, zoom: 17, essential: true });
+
+    const marker =
+      referenceMarkerRef.current ?? new Marker({ color: "#dc2626" });
+    marker.setLngLat(center).addTo(map);
+    referenceMarkerRef.current = marker;
+  }, [referenceLocation]);
 
   useEffect(() => {
     const source = mapRef.current?.getSource("project-geofence");
@@ -243,7 +274,15 @@ export function ProjectGeofenceEditor({
             recognizable jobsite location, then review the closed outline.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-muted disabled:opacity-50"
+            onClick={onLocateOnMap}
+            disabled={isLocating}
+          >
+            {isLocating ? "Locating..." : "Locate on map"}
+          </button>
           <button
             type="button"
             className="rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-muted disabled:opacity-50"
@@ -278,6 +317,18 @@ export function ProjectGeofenceEditor({
         />
         <MapStyleControl value={mapStyle} onChange={changeMapStyle} />
       </div>
+      <p className="text-xs text-muted-foreground">
+        Map data ©{" "}
+        <a
+          href="https://www.openstreetmap.org/copyright"
+          target="_blank"
+          rel="noreferrer"
+          className="underline underline-offset-2"
+        >
+          OpenStreetMap contributors
+        </a>
+        . Satellite imagery © Esri.
+      </p>
       <p className="text-xs text-muted-foreground" aria-live="polite">
         {vertices.length} boundary point{vertices.length === 1 ? "" : "s"}{" "}
         {closeProjectPolygon(vertices)

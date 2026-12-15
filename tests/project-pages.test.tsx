@@ -1,7 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const authorization = vi.hoisted(() => ({ requireProjectAccess: vi.fn(), repository: {} }));
+const authorization = vi.hoisted(() => ({
+  requireCompanyRole: vi.fn(),
+  requireProjectAccess: vi.fn(),
+  repository: {},
+}));
 const navigation = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 const persistence = vi.hoisted(() => ({
   connectToDatabase: vi.fn(),
@@ -16,6 +20,13 @@ vi.mock("next/navigation", () => ({
   }),
   useRouter: () => navigation,
 }));
+vi.mock("../src/lib/auth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/lib/auth")>();
+  return {
+    ...actual,
+    requireCompanyRole: authorization.requireCompanyRole,
+  };
+});
 vi.mock("../src/lib/project-auth", () => ({
   requireProjectAccess: authorization.requireProjectAccess,
 }));
@@ -43,11 +54,17 @@ vi.mock("../src/components/admin/project-site-map", () => ({
 
 import AdminProjectPage from "../src/app/admin/projects/[id]/page";
 import AdminProjectSettingsPage from "../src/app/admin/projects/[id]/settings/page";
+import NewAdminProjectPage from "../src/app/admin/projects/new/page";
 import SupervisorJobsitePage from "../src/app/supervisor/jobsites/[id]/page";
 
 describe("project entry pages", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    authorization.requireCompanyRole.mockResolvedValue({
+      userId: "clerk_admin_1",
+      companyId: "company_1",
+      role: "admin",
+    });
     persistence.projectFindOne.mockReturnValue({
       select: vi.fn().mockReturnThis(),
       lean: vi.fn().mockResolvedValue({
@@ -62,7 +79,7 @@ describe("project entry pages", () => {
         usZipCode: "60601",
         usStateCode: "IL",
         supervisorId: "supervisor_1",
-        assignedWorkerIds: ["worker_1"],
+        assignedWorkerIds: ["worker_1", "inactive_worker_1"],
         gpsAccuracyThresholdMeters: 50,
         subZones: [],
         geofence: {
@@ -90,14 +107,26 @@ describe("project entry pages", () => {
     const profileLean = vi.fn().mockResolvedValue([
       {
         _id: "supervisor_1",
-        clerkUserId: "user_supervisor",
+        name: "Field Supervisor",
+        email: "supervisor@example.com",
         role: "supervisor",
       },
       {
         _id: "worker_1",
-        clerkUserId: "user_worker",
+        name: "Concrete Worker",
+        email: "worker@example.com",
         role: "worker",
+        trade: "general_laborer",
         workerType: "general_laborer",
+      },
+      {
+        _id: "inactive_worker_1",
+        name: "Inactive Worker",
+        email: "inactive@example.com",
+        role: "worker",
+        trade: "general_laborer",
+        workerType: "general_laborer",
+        isActive: false,
       },
     ]);
     const profileSort = vi.fn().mockReturnValue({ lean: profileLean });
@@ -162,15 +191,29 @@ describe("project entry pages", () => {
     expect(markup).toContain("Project settings");
     expect(markup).toContain('value="Warehouse"');
     expect(markup).toContain("Work packages");
-    expect(markup).toContain("user_supervisor");
-    expect(markup).toContain("user_worker");
+    expect(markup).toContain("Field Supervisor");
+    expect(markup).toContain("supervisor@example.com");
+    expect(markup).toContain("Concrete Worker");
+    expect(markup).toContain("worker@example.com");
+    expect(markup).toContain("Inactive Worker");
+    expect(markup).toContain("Inactive - remove from this project");
     expect(persistence.projectFindOne).toHaveBeenCalledWith({
       _id: "project_1",
       companyId: "company_1",
     });
     expect(persistence.userProfileFind).toHaveBeenCalledWith({
       companyId: "company_1",
-      role: { $in: ["supervisor", "worker"] },
+      $or: [
+        {
+          role: { $in: ["supervisor", "worker"] },
+          isActive: { $ne: false },
+        },
+        {
+          _id: {
+            $in: ["supervisor_1", "worker_1", "inactive_worker_1"],
+          },
+        },
+      ],
     });
     expect(persistence.workPackageFind).toHaveBeenCalledWith({
       projectId: "project_1",
@@ -180,5 +223,21 @@ describe("project entry pages", () => {
       ["admin"],
       authorization.repository,
     );
+  });
+
+  it("includes pending verified-email crew in the new-project selectors", async () => {
+    const markup = renderToStaticMarkup(await NewAdminProjectPage());
+
+    expect(markup).toContain("Field Supervisor");
+    expect(markup).toContain("supervisor@example.com");
+    expect(markup).toContain("Concrete Worker");
+    expect(markup).toContain("worker@example.com");
+    expect(markup).toContain("General Laborer");
+    expect(authorization.requireCompanyRole).toHaveBeenCalledWith(["admin"]);
+    expect(persistence.userProfileFind).toHaveBeenCalledWith({
+      companyId: "company_1",
+      role: { $in: ["supervisor", "worker"] },
+      isActive: { $ne: false },
+    });
   });
 });

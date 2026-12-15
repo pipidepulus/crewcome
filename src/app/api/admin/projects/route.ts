@@ -35,6 +35,7 @@ export async function POST(request: Request): Promise<Response> {
       _id: input.supervisorId,
       companyId: principal.companyId,
       role: "supervisor",
+      isActive: { $ne: false },
     }).lean();
 
     if (!supervisor) {
@@ -51,6 +52,7 @@ export async function POST(request: Request): Promise<Response> {
             _id: { $in: input.assignedWorkerIds },
             companyId: principal.companyId,
             role: "worker",
+            isActive: { $ne: false },
           }).lean();
 
     if (workers.length !== input.assignedWorkerIds.length) {

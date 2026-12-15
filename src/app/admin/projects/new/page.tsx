@@ -12,17 +12,23 @@ export default async function NewAdminProjectPage() {
   const profiles = await UserProfile.find({
     companyId: principal.companyId,
     role: { $in: ["supervisor", "worker"] },
+    isActive: { $ne: false },
   })
-    .select("_id clerkUserId role workerType")
-    .sort({ role: 1, clerkUserId: 1 })
+    .select("_id name email role trade workerType")
+    .sort({ role: 1, name: 1 })
     .lean();
   const teamProfiles = profiles.flatMap((profile) =>
-    profile.role === "supervisor" || profile.role === "worker"
+    (profile.role === "supervisor" || profile.role === "worker") &&
+    typeof profile.name === "string" &&
+    typeof profile.email === "string" &&
+    profile.isActive !== false
       ? [
           {
             id: profile._id.toString(),
-            clerkUserId: profile.clerkUserId,
+            name: profile.name,
+            email: profile.email,
             role: profile.role,
+            trade: profile.trade,
             workerType: profile.workerType,
           },
         ]

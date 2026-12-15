@@ -35,6 +35,12 @@ const workerTypeSet = new Set<string>(WORKER_TYPES);
 export const projectConfigurationSchema = z.object({
   name: z.string().trim().min(1).max(120),
   code: z.string().trim().min(1).max(32),
+  address: z
+    .string()
+    .trim()
+    .max(240)
+    .optional()
+    .transform((address) => address || undefined),
   usZipCode: z.string().regex(/^\d{5}(?:-\d{4})?$/),
   usStateCode: z.string().regex(/^[A-Z]{2}$/),
   timeZone: z
