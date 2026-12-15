@@ -3,7 +3,7 @@ import type { CompanyRole } from "../../lib/auth";
 
 const destinations: Record<CompanyRole, string> = {
   admin: "/admin",
-  supervisor: "/supervisor",
+  supervisor: "/field",
   worker: "/field",
 };
 
@@ -16,6 +16,16 @@ export async function GET() {
     });
   } catch (error) {
     if (!(error instanceof AuthorizationError)) throw error;
+
+    if (error.code === "FORBIDDEN") {
+      return new Response(null, {
+        status: 307,
+        headers: {
+          Location: "/sign-up?complete=1",
+          "Cache-Control": "no-store",
+        },
+      });
+    }
 
     const status = {
       UNAUTHENTICATED: 401,

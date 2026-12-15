@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { ensureUserProfileIndexes } from "./models/user-profile";
 
 type MongooseCache = {
   conn: typeof mongoose | null;
@@ -22,24 +23,26 @@ async function connectToDatabase() {
     );
   }
 
-  if (cached.conn) return cached.conn;
+  if (!cached.conn) {
+    if (!cached.promise) {
+      cached.promise = mongoose
+        .connect(MONGODB_URI, {
+          maxPoolSize: 5,
+          minPoolSize: 0,
+          serverSelectionTimeoutMS: 5_000,
+          socketTimeoutMS: 30_000,
+        })
+        .then((mongooseInstance) => mongooseInstance)
+        .catch((cause: unknown) => {
+          cached.promise = null;
+          throw cause;
+        });
+    }
 
-  if (!cached.promise) {
-    cached.promise = mongoose
-      .connect(MONGODB_URI, {
-        maxPoolSize: 5,
-        minPoolSize: 0,
-        serverSelectionTimeoutMS: 5_000,
-        socketTimeoutMS: 30_000,
-      })
-      .then((mongooseInstance) => mongooseInstance)
-      .catch((cause: unknown) => {
-        cached.promise = null;
-        throw cause;
-      });
+    cached.conn = await cached.promise;
   }
 
-  cached.conn = await cached.promise;
+  await ensureUserProfileIndexes();
   return cached.conn;
 }
 

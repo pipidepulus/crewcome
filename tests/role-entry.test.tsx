@@ -49,6 +49,10 @@ vi.mock("../src/lib/production-report-api", async (importOriginal) => {
   };
 });
 
+vi.mock("../src/components/auth/session-controls", () => ({
+  SessionControls: () => null,
+}));
+
 import { AuthorizationError } from "../src/lib/auth";
 import { GET } from "../src/app/access/route";
 import AdminPage from "../src/app/admin/page";
@@ -73,6 +77,13 @@ describe("role-based entry", () => {
     );
     supervisorDependencies.workerProfileQuery.lean.mockResolvedValue({
       _id: "profile_1",
+      companyId: "company_1",
+      name: "Field Worker",
+      email: "worker@example.com",
+      role: "worker",
+      isActive: true,
+      trade: "general_laborer",
+      workerType: "general_laborer",
     });
     supervisorDependencies.projectQuery.select.mockReturnValue(
       supervisorDependencies.projectQuery,
@@ -85,7 +96,7 @@ describe("role-based entry", () => {
 
   it.each([
     ["admin", "/admin"],
-    ["supervisor", "/supervisor"],
+    ["supervisor", "/field"],
     ["worker", "/field"],
   ] as const)("routes a verified %s to %s", async (role, destination) => {
     authorization.requireCompanyRole.mockResolvedValue({
@@ -93,6 +104,8 @@ describe("role-based entry", () => {
       organizationId: "org_company",
       companyId: "company_1",
       role,
+      name: "Test User",
+      email: "user@example.com",
     });
 
     const response = await GET();
@@ -107,7 +120,6 @@ describe("role-based entry", () => {
 
   it.each([
     ["UNAUTHENTICATED", 401],
-    ["FORBIDDEN", 403],
     ["UNAVAILABLE", 503],
   ] as const)("surfaces %s without redirecting", async (code, status) => {
     authorization.requireCompanyRole.mockRejectedValue(
@@ -117,6 +129,17 @@ describe("role-based entry", () => {
     expect(response.status).toBe(status);
     expect(response.headers.get("location")).toBeNull();
     expect(await response.text()).toContain("Authorization failed");
+  });
+
+  it("sends users without an authorized profile to registration completion", async () => {
+    authorization.requireCompanyRole.mockRejectedValue(
+      new AuthorizationError("FORBIDDEN", "User profile is required"),
+    );
+
+    const response = await GET();
+
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe("/sign-up?complete=1");
   });
 
   it("propagates unexpected errors", async () => {
@@ -134,6 +157,8 @@ describe("role-based entry", () => {
       organizationId: "org_company",
       companyId: "company_1",
       role,
+      name: "Test User",
+      email: "user@example.com",
     });
     const workspaceLabel =
       role === "supervisor"
@@ -142,7 +167,9 @@ describe("role-based entry", () => {
           ? "Company workspace"
           : "No active jobsite assigned";
     expect(renderToStaticMarkup(await Page())).toContain(workspaceLabel);
-    expect(authorization.requireCompanyRole).toHaveBeenCalledWith([role]);
+    expect(authorization.requireCompanyRole).toHaveBeenCalledWith(
+      role === "worker" ? ["admin", "supervisor", "worker"] : [role],
+    );
 
     authorization.requireCompanyRole.mockRejectedValue(
       new AuthorizationError("FORBIDDEN", "Company role is not authorized"),

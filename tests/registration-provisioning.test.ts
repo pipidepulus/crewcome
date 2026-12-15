@@ -3,9 +3,12 @@ import { provisionRegistration, recoverRegistration, revokeRegistration } from "
 
 const services = {
   getUser: vi.fn(),
+  findPreRegisteredProfile: vi.fn(),
+  claimFirstAdmin: vi.fn(),
   ensureEligible: vi.fn(),
   claim: vi.fn(),
   createUserProfile: vi.fn(),
+  linkPreRegisteredProfile: vi.fn(),
   complete: vi.fn(),
   revoke: vi.fn(),
   removeUserProfile: vi.fn(),
@@ -22,27 +25,129 @@ describe("initial registration provisioning", () => {
       locked: false,
       deprovisioned: false,
       primaryEmailAddressId: "email_1",
-      emailAddresses: [{ id: "email_1", verification: { status: "verified" } }],
+      firstName: "Ada",
+      lastName: "Admin",
+      emailAddresses: [{
+        id: "email_1",
+        emailAddress: "ADMIN@example.com",
+        verification: { status: "verified" },
+      }],
     });
+    services.findPreRegisteredProfile.mockResolvedValue(null);
+    services.claimFirstAdmin.mockResolvedValue(true);
     services.ensureEligible.mockResolvedValue(undefined);
     services.claim.mockResolvedValue("new");
     services.createUserProfile.mockResolvedValue({ id: "profile_1" });
+    services.linkPreRegisteredProfile.mockResolvedValue({ id: "profile_1" });
     services.complete.mockResolvedValue(undefined);
     services.removeUserProfile.mockResolvedValue(undefined);
     services.getReceiptState.mockResolvedValue("attempted");
     services.receiptAllows.mockResolvedValue(false);
   });
 
-  it("verifies the primary email, creates eligibility, and claims before creating admin profile", async () => {
+  it("verifies the primary email and reserves the first admin before claiming and creating its profile", async () => {
     await expect(provisionRegistration("user_1", "company_1", services)).resolves.toBeUndefined();
     expect(services.getUser).toHaveBeenCalledWith("user_1");
+    expect(services.findPreRegisteredProfile).toHaveBeenCalledWith(
+      "company_1",
+      "admin@example.com",
+    );
+    expect(services.claimFirstAdmin).toHaveBeenCalledWith("company_1", "user_1");
     expect(services.ensureEligible).toHaveBeenCalledWith("user_1");
     expect(services.claim).toHaveBeenCalledWith("user_1");
-    expect(services.createUserProfile).toHaveBeenCalledWith("user_1", "admin", "company_1");
+    expect(services.createUserProfile).toHaveBeenCalledWith(
+      "user_1",
+      "admin",
+      "company_1",
+      { email: "admin@example.com", name: "Ada Admin" },
+    );
     expect(services.complete).toHaveBeenCalledWith("user_1", "profile_1");
     expect(services.getUser.mock.invocationCallOrder[0]).toBeLessThan(services.ensureEligible.mock.invocationCallOrder[0]);
+    expect(services.claimFirstAdmin.mock.invocationCallOrder[0]).toBeLessThan(services.ensureEligible.mock.invocationCallOrder[0]);
     expect(services.ensureEligible.mock.invocationCallOrder[0]).toBeLessThan(services.claim.mock.invocationCallOrder[0]);
     expect(services.claim.mock.invocationCallOrder[0]).toBeLessThan(services.createUserProfile.mock.invocationCallOrder[0]);
+  });
+
+  it.each([
+    ["supervisor", {
+      id: "crew_profile_1",
+      companyId: "company_1",
+      email: "admin@example.com",
+      role: "supervisor",
+      isActive: true,
+      clerkUserId: null,
+    }],
+    ["worker", {
+      id: "crew_profile_1",
+      companyId: "company_1",
+      email: "admin@example.com",
+      role: "worker",
+      isActive: true,
+      clerkUserId: null,
+      trade: "general_laborer",
+      workerType: "general_laborer",
+    }],
+  ])("links a verified email to its pre-registered %s profile without changing its role or trade", async (_role, profile) => {
+    services.findPreRegisteredProfile.mockResolvedValue(profile);
+
+    await expect(provisionRegistration("user_1", "company_1", services)).resolves.toBeUndefined();
+
+    expect(services.claimFirstAdmin).not.toHaveBeenCalled();
+    expect(services.createUserProfile).not.toHaveBeenCalled();
+    expect(services.linkPreRegisteredProfile).toHaveBeenCalledWith(profile, "user_1");
+    expect(services.complete).toHaveBeenCalledWith("user_1", "profile_1");
+  });
+
+  it("does not grant admin to an unregistered email after the company has an admin", async () => {
+    services.claimFirstAdmin.mockResolvedValue(false);
+
+    await expect(provisionRegistration("user_1", "company_1", services)).rejects.toThrow(
+      "An administrator must register your email before you can access this company.",
+    );
+
+    expect(services.ensureEligible).not.toHaveBeenCalled();
+    expect(services.claim).not.toHaveBeenCalled();
+    expect(services.createUserProfile).not.toHaveBeenCalled();
+    expect(services.linkPreRegisteredProfile).not.toHaveBeenCalled();
+  });
+
+  it("does not link a deactivated pre-registered profile", async () => {
+    services.findPreRegisteredProfile.mockResolvedValue({
+      id: "crew_profile_1",
+      companyId: "company_1",
+      email: "admin@example.com",
+      role: "worker",
+      isActive: false,
+      clerkUserId: null,
+      trade: "general_laborer",
+    });
+
+    await expect(provisionRegistration("user_1", "company_1", services)).rejects.toThrow(
+      "This crew profile is inactive. Contact an administrator.",
+    );
+
+    expect(services.ensureEligible).not.toHaveBeenCalled();
+    expect(services.claim).not.toHaveBeenCalled();
+    expect(services.linkPreRegisteredProfile).not.toHaveBeenCalled();
+  });
+
+  it("does not link a crew profile already bound to another Clerk account", async () => {
+    services.findPreRegisteredProfile.mockResolvedValue({
+      id: "crew_profile_1",
+      companyId: "company_1",
+      email: "admin@example.com",
+      role: "supervisor",
+      isActive: true,
+      clerkUserId: "other_user",
+    });
+
+    await expect(provisionRegistration("user_1", "company_1", services)).rejects.toThrow(
+      "This crew profile is already linked to another account.",
+    );
+
+    expect(services.ensureEligible).not.toHaveBeenCalled();
+    expect(services.claim).not.toHaveBeenCalled();
+    expect(services.linkPreRegisteredProfile).not.toHaveBeenCalled();
   });
 
   it("fails closed when a verified user cannot receive an eligibility receipt", async () => {
@@ -70,7 +175,11 @@ describe("initial registration provisioning", () => {
     services.getUser.mockResolvedValue({
       id: "user_1", banned: false, locked: false, deprovisioned: false,
       primaryEmailAddressId: "email_1",
-      emailAddresses: [{ id: "email_1", verification: { status: "verified" } }],
+      emailAddresses: [{
+        id: "email_1",
+        emailAddress: "admin@example.com",
+        verification: { status: "verified" },
+      }],
       ...fields,
     });
     await expect(provisionRegistration("user_1", "company_1", services)).rejects.toThrow();

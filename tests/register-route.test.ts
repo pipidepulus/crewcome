@@ -6,8 +6,12 @@ const mocks = vi.hoisted(() => ({
   clerkGetUser: vi.fn(),
   connectToDatabase: vi.fn(),
   companyFindOne: vi.fn(),
+  companyFindOneAndUpdate: vi.fn(),
   companyCreate: vi.fn(),
+  companyUpdateOne: vi.fn(),
   profileFindOne: vi.fn(),
+  profileExists: vi.fn(),
+  profileUpdateOne: vi.fn(),
   profileCreate: vi.fn(),
   ensureEligible: vi.fn(),
   claim: vi.fn(),
@@ -30,13 +34,17 @@ vi.mock("@/lib/connect-mongodb", () => ({
 vi.mock("@/lib/models/company", () => ({
   Company: {
     findOne: mocks.companyFindOne,
+    findOneAndUpdate: mocks.companyFindOneAndUpdate,
     create: mocks.companyCreate,
+    updateOne: mocks.companyUpdateOne,
   },
 }));
 
 vi.mock("@/lib/models/user-profile", () => ({
   UserProfile: {
     findOne: mocks.profileFindOne,
+    exists: mocks.profileExists,
+    updateOne: mocks.profileUpdateOne,
     create: mocks.profileCreate,
     deleteOne: mocks.removeUserProfile,
   },
@@ -58,9 +66,14 @@ const profileId = "profile_1";
 const companyId = "company_1";
 let profile: {
   _id: { toString(): string };
-  clerkUserId: string;
+  clerkUserId?: string | null;
   role: string;
   companyId: string;
+  email?: string;
+  name?: string;
+  isActive?: boolean;
+  trade?: string;
+  workerType?: string;
 } | null = null;
 
 beforeEach(() => {
@@ -75,7 +88,13 @@ beforeEach(() => {
     locked: false,
     deprovisioned: false,
     primaryEmailAddressId: "email_1",
-    emailAddresses: [{ id: "email_1", verification: { status: "verified" } }],
+    firstName: "Ada",
+    lastName: "Admin",
+    emailAddresses: [{
+      id: "email_1",
+      emailAddress: "ADMIN@example.com",
+      verification: { status: "verified" },
+    }],
   });
   mocks.clerkClient.mockResolvedValue({
     users: { getUser: mocks.clerkGetUser },
@@ -84,12 +103,44 @@ beforeEach(() => {
   mocks.companyFindOne.mockReturnValue({
     lean: vi.fn().mockResolvedValue(null),
   });
+  mocks.companyFindOneAndUpdate.mockReturnValue({
+    lean: vi.fn().mockResolvedValue({
+      _id: { toString: () => companyId },
+      name: "crewcome demo company",
+    }),
+  });
   mocks.companyCreate.mockResolvedValue({
     toObject: () => ({ _id: { toString: () => companyId } }),
   });
-  mocks.profileFindOne.mockImplementation(() => ({
-    lean: vi.fn().mockResolvedValue(profile),
-  }));
+  mocks.companyUpdateOne.mockResolvedValue({ matchedCount: 1 });
+  mocks.profileFindOne.mockImplementation((query) => {
+    const matchesByUser = query?.clerkUserId
+      ? profile?.clerkUserId === query.clerkUserId
+      : false;
+    const matchesByEmail = query?.email
+      ? profile?.email === query.email
+      : false;
+    return {
+      select: vi.fn().mockReturnThis(),
+      lean: vi.fn().mockResolvedValue(
+        matchesByUser || matchesByEmail ? profile : null,
+      ),
+    };
+  });
+  mocks.profileExists.mockResolvedValue(false);
+  mocks.profileUpdateOne.mockImplementation(async (query, update) => {
+    const pendingClerkId =
+      query?.clerkUserId?.$in?.includes(null) &&
+      (profile?.clerkUserId === undefined || profile?.clerkUserId === null);
+    const missingClerkId =
+      query?.clerkUserId?.$exists === false &&
+      profile?.clerkUserId === undefined;
+    if (profile && update?.$set?.clerkUserId && (pendingClerkId || missingClerkId)) {
+      profile.clerkUserId = update.$set.clerkUserId;
+      return { matchedCount: 1 };
+    }
+    return { matchedCount: 0 };
+  });
   mocks.profileCreate.mockImplementation(async (values) => {
     profile = {
       _id: { toString: () => profileId },
@@ -115,7 +166,7 @@ beforeEach(() => {
   mocks.removeUserProfile.mockResolvedValue({ deletedCount: 0 });
 });
 
-it("registers a verified Clerk user as admin when no receipt exists yet", async () => {
+it("registers the first verified Clerk user as admin and routes to the admin workspace", async () => {
   const response = await POST(new Request("http://localhost/api/register", { method: "POST" }));
   const body = await response.json();
 
@@ -124,13 +175,25 @@ it("registers a verified Clerk user as admin when no receipt exists yet", async 
     message: "Registered as admin",
     profileId,
     companyId,
+    role: "admin",
+    redirectTo: "/admin",
   });
   expect(mocks.ensureEligible).toHaveBeenCalledWith("user_1");
   expect(mocks.profileCreate).toHaveBeenCalledWith({
     clerkUserId: "user_1",
     role: "admin",
     companyId,
+    email: "admin@example.com",
+    name: "Ada Admin",
+    isActive: true,
   });
+  expect(mocks.companyUpdateOne).toHaveBeenCalledWith(
+    {
+      _id: companyId,
+      adminBootstrapClerkUserId: { $in: [null, "user_1"] },
+    },
+    { $set: { adminBootstrapClerkUserId: "user_1" } },
+  );
   expect(mocks.clerkGetUser.mock.invocationCallOrder[0]).toBeLessThan(
     mocks.ensureEligible.mock.invocationCallOrder[0],
   );
@@ -138,4 +201,200 @@ it("registers a verified Clerk user as admin when no receipt exists yet", async 
     mocks.claim.mock.invocationCallOrder[0],
   );
   expect(mocks.receiptState).toBe("completed");
+});
+
+it.each([
+  ["missing", undefined],
+  ["explicitly null", null],
+])("links a verified pre-registered supervisor with a %s Clerk ID", async (_label, clerkUserId) => {
+  profile = {
+    _id: { toString: () => profileId },
+    clerkUserId,
+    role: "supervisor",
+    companyId,
+    email: "admin@example.com",
+    name: "Field Supervisor",
+    isActive: true,
+  };
+
+  const response = await POST(new Request("http://localhost/api/register", { method: "POST" }));
+  const body = await response.json();
+
+  expect(response.status).toBe(201);
+  expect(body).toMatchObject({
+    message: "Registered as supervisor",
+    profileId,
+    companyId,
+    role: "supervisor",
+    redirectTo: "/field",
+  });
+  expect(mocks.profileUpdateOne).toHaveBeenCalledWith(
+    expect.objectContaining({
+    _id: profileId,
+      companyId,
+      email: "admin@example.com",
+      role: "supervisor",
+      clerkUserId: { $in: [null] },
+    }),
+    { $set: { clerkUserId: "user_1" } },
+  );
+  expect(mocks.profileCreate).not.toHaveBeenCalled();
+  expect(mocks.claim).toHaveBeenCalledWith("user_1");
+});
+
+it("creates one demo company and grants at most one first admin during concurrent registration", async () => {
+  const companies: Array<{
+    _id: { toString(): string };
+    name: string;
+    adminBootstrapClerkUserId?: string;
+  }> = [];
+  const profiles: Array<{
+    _id: { toString(): string };
+    clerkUserId: string;
+    role: string;
+    companyId: string;
+    email: string;
+    name: string;
+    isActive: boolean;
+  }> = [];
+  const receipts = new Map<
+    string,
+    "eligible" | "attempted" | "completed" | "revoked" | "missing"
+  >();
+  const upsertIds: string[] = [];
+  let companyNumber = 0;
+  let profileNumber = 0;
+  let userNumber = 0;
+
+  mocks.auth.mockImplementation(async () => ({
+    userId: `user_${++userNumber}`,
+  }));
+  mocks.clerkGetUser.mockImplementation(async (userId: string) => ({
+    id: userId,
+    banned: false,
+    locked: false,
+    deprovisioned: false,
+    primaryEmailAddressId: `email_${userId}`,
+    firstName: userId,
+    lastName: "User",
+    emailAddresses: [{
+      id: `email_${userId}`,
+      emailAddress: `${userId}@example.com`,
+      verification: { status: "verified" },
+    }],
+  }));
+  mocks.companyFindOne.mockReturnValue({
+    lean: vi.fn().mockResolvedValue(null),
+  });
+  mocks.companyFindOneAndUpdate.mockImplementation((filter, update) => {
+    upsertIds.push(String(filter._id));
+    return {
+      lean: vi.fn().mockImplementation(async () => {
+        if (companies.length === 0) {
+          const createdCompanyId = `company_${++companyNumber}`;
+          companies.push({
+            _id: { toString: () => createdCompanyId },
+            name: update.$setOnInsert.name,
+          });
+        }
+        return companies[0];
+      }),
+    };
+  });
+  mocks.companyCreate.mockImplementation(async (values) => {
+    const createdCompanyId = `company_${++companyNumber}`;
+    const company = {
+      _id: { toString: () => createdCompanyId },
+      name: values.name,
+    };
+    companies.push(company);
+    return { toObject: () => company };
+  });
+  mocks.companyUpdateOne.mockImplementation(async (filter, update) => {
+    const company = companies.find(
+      (candidate) => candidate._id.toString() === String(filter._id),
+    );
+    if (!company) return { matchedCount: 0 };
+    const userId = update.$set.adminBootstrapClerkUserId;
+    if (company.adminBootstrapClerkUserId && company.adminBootstrapClerkUserId !== userId) {
+      return { matchedCount: 0 };
+    }
+    company.adminBootstrapClerkUserId = userId;
+    return { matchedCount: 1 };
+  });
+  mocks.profileFindOne.mockImplementation((query) => {
+    const existing = profiles.find((candidate) =>
+      query?.clerkUserId
+        ? candidate.clerkUserId === query.clerkUserId
+        : query?.email
+          ? candidate.email === query.email && candidate.companyId === query.companyId
+          : false,
+    );
+    return {
+      select: vi.fn().mockReturnThis(),
+      lean: vi.fn().mockResolvedValue(existing ?? null),
+    };
+  });
+  mocks.profileExists.mockImplementation(async (query) =>
+    profiles.some(
+      (candidate) =>
+        candidate.companyId === query.companyId &&
+        candidate.role === query.role,
+    ),
+  );
+  mocks.profileCreate.mockImplementation(async (values) => {
+    const createdProfileId = `profile_${++profileNumber}`;
+    const created = {
+      _id: { toString: () => createdProfileId },
+      ...values,
+    };
+    profiles.push(created);
+    return created;
+  });
+  mocks.ensureEligible.mockImplementation(async (userId: string) => {
+    if (!receipts.has(userId)) receipts.set(userId, "eligible");
+  });
+  mocks.claim.mockImplementation(async (userId: string) => {
+    if (receipts.get(userId) !== "eligible") {
+      return receipts.get(userId) ?? "missing";
+    }
+    receipts.set(userId, "attempted");
+    return "new";
+  });
+  mocks.complete.mockImplementation(async (userId: string) => {
+    receipts.set(userId, "completed");
+  });
+  mocks.allows.mockImplementation(async (userId: string) =>
+    receipts.get(userId) === "completed",
+  );
+  mocks.getReceiptState.mockImplementation(async (userId: string) =>
+    receipts.get(userId) ?? "missing",
+  );
+
+  const responses = await Promise.all([
+    POST(new Request("http://localhost/api/register", { method: "POST" })),
+    POST(new Request("http://localhost/api/register", { method: "POST" })),
+  ]);
+  const statuses = responses.map((response) => response.status);
+
+  expect(companies).toHaveLength(1);
+  expect([...statuses].sort()).toEqual([201, 403]);
+  expect(profiles.filter((candidate) => candidate.role === "admin")).toHaveLength(1);
+  expect(mocks.companyFindOneAndUpdate).toHaveBeenCalledTimes(2);
+  expect(upsertIds[0]).toBe(upsertIds[1]);
+});
+
+it("denies an unregistered email when the company already has an admin", async () => {
+  mocks.profileExists.mockResolvedValue(true);
+
+  const response = await POST(new Request("http://localhost/api/register", { method: "POST" }));
+  const body = await response.json();
+
+  expect(response.status).toBe(403);
+  expect(body.error).toBe(
+    "An administrator must register your email before you can access this company.",
+  );
+  expect(mocks.ensureEligible).not.toHaveBeenCalled();
+  expect(mocks.claim).not.toHaveBeenCalled();
+  expect(mocks.profileCreate).not.toHaveBeenCalled();
 });

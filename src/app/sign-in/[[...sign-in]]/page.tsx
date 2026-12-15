@@ -1,8 +1,15 @@
+import { auth } from "@clerk/nextjs/server";
 import { SignIn } from "@clerk/nextjs";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
-export default function SignInPage() {
+export default async function SignInPage() {
+  const { userId } = await auth();
+  if (userId) {
+    redirect("/access");
+  }
+
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-slate-50 p-6">
       <div className="w-full max-w-lg space-y-6">

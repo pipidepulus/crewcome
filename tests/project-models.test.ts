@@ -11,6 +11,7 @@ describe("project cost models", () => {
       companyId: "company_1",
       name: "Warehouse",
       code: "WH-01",
+      address: "123 Jobsite Avenue",
       status: "planning",
       isDemoSeed: false,
       usZipCode: "60601",
@@ -42,13 +43,17 @@ describe("project cost models", () => {
     expect(Project.collection.name).toBe("projects");
     expect(project._id).toBe("project_1");
     expect(project.companyId).toBe("company_1");
+    expect(project.address).toBe("123 Jobsite Avenue");
   });
 
   it("accepts a documented worker type on a user profile", async () => {
     const profile = new UserProfile({
       clerkUserId: "clerk_worker_1",
+      name: "Heavy Equipment Operator",
+      email: "worker@example.com",
       role: "worker",
       companyId: "company_1",
+      trade: "heavy_equipment_operator",
       workerType: "heavy_equipment_operator",
     });
 

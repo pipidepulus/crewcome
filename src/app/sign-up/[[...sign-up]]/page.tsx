@@ -2,76 +2,110 @@
 
 import { SignUp, useUser } from "@clerk/nextjs";
 import Link from "next/link";
-import { Suspense, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 
 function RegistrationCompletion() {
   const [status, setStatus] = useState<"idle" | "submitting" | "done" | "error">("idle");
   const [message, setMessage] = useState("");
+  const [destination, setDestination] = useState<"/admin" | "/field" | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setStatus("submitting");
-    setMessage("");
+  useEffect(() => {
+    let active = true;
 
-    try {
-      const response = await fetch("/api/register", {
-        method: "POST",
-      });
-      const data: { error?: string; message?: string } = await response.json();
+    async function completeRegistration() {
+      setStatus("submitting");
+      setMessage("");
 
-      if (!response.ok) {
+      try {
+        const response = await fetch("/api/register", { method: "POST" });
+        const data: {
+          error?: string;
+          message?: string;
+          redirectTo?: string;
+        } = await response.json();
+        if (!active) return;
+
+        if (!response.ok) {
+          setStatus("error");
+          setMessage(data.error || "Registration failed");
+          return;
+        }
+
+        if (data.redirectTo !== "/admin" && data.redirectTo !== "/field") {
+          setStatus("error");
+          setMessage("Registration completed without a valid workspace destination.");
+          return;
+        }
+
+        setStatus("done");
+        setMessage(data.message || "Account created");
+        setDestination(data.redirectTo);
+        window.location.replace(data.redirectTo);
+      } catch (cause) {
+        if (!active) return;
         setStatus("error");
-        setMessage(data.error || "Registration failed");
-        return;
+        setMessage(cause instanceof Error ? cause.message : "Registration failed");
       }
-
-      setStatus("done");
-      setMessage(data.message || "Account created");
-    } catch (cause) {
-      setStatus("error");
-      setMessage(cause instanceof Error ? cause.message : "Registration failed");
     }
-  };
+
+    void completeRegistration();
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>Complete registration</CardTitle>
         <CardDescription>
-          Clerk verifies your primary email before this app creates your
-          admin profile in the existing company.
+          Your verified email will link a crew profile or set up the company
+          administrator account.
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="space-y-4">
           <p className="text-xs text-slate-500">
-            Self-registration grants the admin role in the single company.
+            If an administrator already exists, they must register your email
+            before you can access the company.
           </p>
 
+          {status === "submitting" && (
+            <p className="text-sm text-slate-600">
+              Verifying your account and opening the right workspace…
+            </p>
+          )}
+
           {status === "error" && (
-            <p className="text-sm text-destructive">{message}</p>
+            <div className="space-y-2">
+              <p className="text-sm text-destructive">{message}</p>
+              <Button
+                type="button"
+                onClick={() => setAttempt((currentAttempt) => currentAttempt + 1)}
+              >
+                Try again
+              </Button>
+            </div>
           )}
 
           {status === "done" && (
             <div className="space-y-2">
               <p className="text-sm text-success">{message}</p>
-              <Link className="text-sm underline" href="/admin">
-                Open admin workspace
-              </Link>
+              {destination && (
+                <Link className="text-sm underline" href={destination}>
+                  Open workspace
+                </Link>
+              )}
             </div>
           )}
-
-          <Button type="submit" disabled={status === "submitting" || status === "done"}>
-            {status === "submitting" ? "Completing registration…" : "Complete registration"}
-          </Button>
-        </form>
+        </div>
       </CardContent>
       <CardFooter>
         <p className="text-xs text-slate-500 mt-2">
-          Requires a verified primary email and configured Clerk + MongoDB
-          credentials.
+          Requires a verified primary email and configured Clerk + MongoDB credentials.
         </p>
       </CardFooter>
     </Card>
@@ -96,9 +130,8 @@ function SignUpContent() {
           Create your account
         </h1>
         <p className="text-sm text-slate-600">
-          Create an account with Clerk, verify your primary email, then
-          complete registration to receive admin access to the existing
-          company.
+          Create a Clerk account and verify your primary email. Crew members
+          must use the email registered by the company administrator.
         </p>
       </div>
       <div className="flex justify-center">

@@ -11,3 +11,10 @@ export const WORKER_TYPES = [
 ] as const;
 
 export type WorkerType = (typeof WORKER_TYPES)[number];
+
+export function formatWorkerTypeLabel(workerType: WorkerType): string {
+  return workerType
+    .split("_")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}

@@ -25,6 +25,10 @@ vi.mock("mongoose", () => ({
   },
 }));
 
+vi.mock("../src/lib/models/user-profile", () => ({
+  ensureUserProfileIndexes: vi.fn().mockResolvedValue(undefined),
+}));
+
 describe("MongoDB connection", () => {
   beforeEach(() => {
     vi.resetModules();

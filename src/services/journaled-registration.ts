@@ -71,11 +71,25 @@ export async function registerWithJournal(
     let profileId: string | undefined;
     await provisionRegistration(userId, companyId, {
       ...services,
-      async createUserProfile(clerkUserId, role, companyIdParam) {
-        const profile = await services.createUserProfile(clerkUserId, role, companyIdParam);
+      async createUserProfile(clerkUserId, role, companyIdParam, identity) {
+        const profile = await services.createUserProfile(
+          clerkUserId,
+          role,
+          companyIdParam,
+          identity,
+        );
         profileId = profile?.id;
         if (typeof profileId === "string" && profileId) noteProfile(profileId);
         return profile;
+      },
+      async linkPreRegisteredProfile(profile, linkedClerkUserId) {
+        const linkedProfile = await services.linkPreRegisteredProfile(
+          profile,
+          linkedClerkUserId,
+        );
+        profileId = linkedProfile?.id;
+        if (typeof profileId === "string" && profileId) noteProfile(profileId);
+        return linkedProfile;
       },
     });
     if (!profileId) throw new Error("Completed registration requires administrator review");

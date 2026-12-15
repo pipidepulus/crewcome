@@ -19,8 +19,16 @@ function setup() {
     getUser: vi.fn(async () => ({
       id: "user_1", banned: false, locked: false, deprovisioned: false,
       primaryEmailAddressId: "email_1",
-      emailAddresses: [{ id: "email_1", verification: { status: "verified" } }],
+      firstName: "Ada",
+      lastName: "Admin",
+      emailAddresses: [{
+        id: "email_1",
+        emailAddress: "admin@example.com",
+        verification: { status: "verified" },
+      }],
     })),
+    findPreRegisteredProfile: vi.fn(async () => null),
+    claimFirstAdmin: vi.fn(async () => true),
     ensureEligible: vi.fn(async () => undefined),
     claim: vi.fn(async () => {
       if (state !== "eligible") return state;
@@ -31,6 +39,7 @@ function setup() {
       profileExists = true;
       return { id: "profile_1" };
     }),
+    linkPreRegisteredProfile: vi.fn(async () => ({ id: "profile_1" })),
     complete: vi.fn(async () => {
       if (state !== "attempted") throw new Error("Receipt cannot be completed");
       state = "completed";
@@ -141,7 +150,12 @@ describe("journaled registration operations", () => {
       await append(event);
     });
     await registerWithJournal(mutableRequest, journal, services);
-    expect(services.createUserProfile).toHaveBeenCalledWith("user_1", "admin", "company_1");
+    expect(services.createUserProfile).toHaveBeenCalledWith(
+      "user_1",
+      "admin",
+      "company_1",
+      { email: "admin@example.com", name: "Ada Admin" },
+    );
   });
 
   it("only starts one concurrent registration for the same user", async () => {

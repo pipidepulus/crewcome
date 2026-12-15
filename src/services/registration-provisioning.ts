@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { WorkerType } from "../lib/worker-types";
 
 const userSchema = z.object({
   id: z.string().min(1),
@@ -6,8 +7,11 @@ const userSchema = z.object({
   locked: z.boolean(),
   deprovisioned: z.boolean(),
   primaryEmailAddressId: z.string().min(1).nullable(),
+  firstName: z.string().nullable().optional(),
+  lastName: z.string().nullable().optional(),
   emailAddresses: z.array(z.object({
     id: z.string().min(1),
+    emailAddress: z.string().email(),
     verification: z.object({ status: z.string() }).nullable(),
   })),
 });
@@ -18,20 +22,51 @@ interface RegistrationUser {
   locked: boolean;
   deprovisioned: boolean;
   primaryEmailAddressId: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
   emailAddresses: readonly {
     id: string;
+    emailAddress: string;
     verification: { status: string } | null;
   }[];
 }
 
+export interface PreRegisteredProfile {
+  id: string;
+  companyId: string;
+  email: string;
+  clerkUserId?: string | null;
+  role: "supervisor" | "worker";
+  isActive?: boolean;
+  trade?: WorkerType;
+  workerType?: WorkerType;
+}
+
+export class RegistrationDeniedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RegistrationDeniedError";
+  }
+}
+
 export interface RegistrationServices {
   getUser(userId: string): Promise<RegistrationUser>;
+  findPreRegisteredProfile(
+    companyId: string,
+    normalizedEmail: string,
+  ): Promise<PreRegisteredProfile | null>;
+  claimFirstAdmin(companyId: string, userId: string): Promise<boolean>;
   ensureEligible(userId: string): Promise<void>;
   claim(userId: string): Promise<"new" | "attempted" | "completed" | "revoked" | "missing">;
   createUserProfile(
     clerkUserId: string,
     role: "admin" | "supervisor" | "worker",
     companyId: string,
+    identity: { email: string; name: string },
+  ): Promise<{ id: string }>;
+  linkPreRegisteredProfile(
+    profile: PreRegisteredProfile,
+    clerkUserId: string,
   ): Promise<{ id: string }>;
   complete(userId: string, profileId: string): Promise<void>;
   receiptAllows(userId: string, profileId: string): Promise<boolean>;
@@ -54,25 +89,36 @@ export async function revokeRegistration(
   return "review_required";
 }
 
-async function requireEligibleUser(userId: string, services: RegistrationServices): Promise<void> {
+async function requireEligibleUser(
+  userId: string,
+  services: RegistrationServices,
+): Promise<{ email: string; name: string }> {
   const parsedUser = userSchema.safeParse(await services.getUser(userId));
-  if (!parsedUser.success) throw new Error("Clerk returned an invalid registration user");
+  if (!parsedUser.success) {
+    throw new RegistrationDeniedError("Clerk returned an invalid registration user");
+  }
   const user = parsedUser.data;
+  const primaryEmail = user.emailAddresses.find(
+    (email) => email.id === user.primaryEmailAddressId,
+  );
   if (
     user.id !== userId ||
     user.banned !== false ||
     user.locked !== false ||
     user.deprovisioned !== false ||
     !user.primaryEmailAddressId ||
-    !Array.isArray(user.emailAddresses) ||
-    !user.emailAddresses.some(
-      (email) =>
-        email.id === user.primaryEmailAddressId &&
-        email.verification?.status === "verified",
-    )
+    !primaryEmail ||
+    primaryEmail.verification?.status !== "verified"
   ) {
-    throw new Error("Registration requires an eligible user with a verified primary email");
+    throw new RegistrationDeniedError(
+      "Registration requires an eligible user with a verified primary email",
+    );
   }
+  const email = primaryEmail.emailAddress.trim().toLowerCase();
+  const name = [user.firstName?.trim(), user.lastName?.trim()]
+    .filter((part): part is string => Boolean(part))
+    .join(" ") || email;
+  return { email, name };
 }
 
 async function finishRegistration(
@@ -115,7 +161,46 @@ export async function provisionRegistration(
   if (!userId || !companyId) {
     throw new Error("Registration identity and company are required");
   }
-  await requireEligibleUser(userId, services);
+  const identity = await requireEligibleUser(userId, services);
+  const preRegisteredProfile = await services.findPreRegisteredProfile(
+    companyId,
+    identity.email,
+  );
+
+  if (preRegisteredProfile) {
+    if (
+      preRegisteredProfile.companyId !== companyId ||
+      preRegisteredProfile.email.trim().toLowerCase() !== identity.email
+    ) {
+      throw new RegistrationDeniedError("The crew profile does not match this company email.");
+    }
+    if (preRegisteredProfile.isActive === false) {
+      throw new RegistrationDeniedError(
+        "This crew profile is inactive. Contact an administrator.",
+      );
+    }
+    if (
+      preRegisteredProfile.clerkUserId &&
+      preRegisteredProfile.clerkUserId !== userId
+    ) {
+      throw new RegistrationDeniedError(
+        "This crew profile is already linked to another account.",
+      );
+    }
+    if (
+      preRegisteredProfile.role === "worker" &&
+      !preRegisteredProfile.trade &&
+      !preRegisteredProfile.workerType
+    ) {
+      throw new RegistrationDeniedError(
+        "This worker profile is missing its trade. Contact an administrator.",
+      );
+    }
+  } else if (!(await services.claimFirstAdmin(companyId, userId))) {
+    throw new RegistrationDeniedError(
+      "An administrator must register your email before you can access this company.",
+    );
+  }
 
   await services.ensureEligible(userId);
   const claim = await services.claim(userId);
@@ -126,7 +211,9 @@ export async function provisionRegistration(
 
   let profile: { id: string };
   try {
-    profile = await services.createUserProfile(userId, "admin", companyId);
+    profile = preRegisteredProfile
+      ? await services.linkPreRegisteredProfile(preRegisteredProfile, userId)
+      : await services.createUserProfile(userId, "admin", companyId, identity);
     if (typeof profile?.id !== "string" || !profile.id) {
       throw new Error("MongoDB did not return a user profile identifier");
     }

@@ -7,6 +7,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const clerkMocks = vi.hoisted(() => ({
   useUser: vi.fn(),
 }));
+const clerkServerMocks = vi.hoisted(() => ({
+  auth: vi.fn(),
+}));
 
 vi.mock("@clerk/nextjs", () => ({
   ClerkProvider: ({
@@ -61,6 +64,10 @@ vi.mock("@clerk/nextjs", () => ({
   useUser: clerkMocks.useUser,
 }));
 
+vi.mock("@clerk/nextjs/server", () => ({
+  auth: clerkServerMocks.auth,
+}));
+
 vi.mock("@clerk/ui", () => ({
   ui: "pinned-ui",
 }));
@@ -72,6 +79,7 @@ import RootLayout from "../src/app/layout";
 
 describe("authentication pages", () => {
   beforeEach(() => {
+    clerkServerMocks.auth.mockResolvedValue({ userId: null });
     clerkMocks.useUser.mockReturnValue({
       isLoaded: true,
       isSignedIn: false,
@@ -102,8 +110,8 @@ describe("authentication pages", () => {
     expect(markup).toContain('data-clerk-branding-hidden="true"');
   });
 
-  it("uses Clerk for sign-in and directs registration to the application", () => {
-    const markup = renderToStaticMarkup(<SignInPage />);
+  it("uses Clerk for sign-in and directs registration to the application", async () => {
+    const markup = renderToStaticMarkup(await SignInPage());
     expect(markup).toContain("Clerk sign-in; registration: /sign-up");
     expect(markup).toContain("transferable: false");
     expect(markup).toContain("redirect: /access");
