@@ -20,6 +20,9 @@ vi.mock("next/navigation", () => ({
   }),
   useRouter: () => navigation,
 }));
+vi.mock("@clerk/nextjs", () => ({
+  useClerk: () => ({ signOut: vi.fn() }),
+}));
 vi.mock("../src/lib/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/lib/auth")>();
   return {
@@ -55,6 +58,7 @@ vi.mock("../src/components/admin/project-site-map", () => ({
 import AdminProjectPage from "../src/app/admin/projects/[id]/page";
 import AdminProjectSettingsPage from "../src/app/admin/projects/[id]/settings/page";
 import NewAdminProjectPage from "../src/app/admin/projects/new/page";
+import AdminCrewPage from "../src/app/admin/crew/page";
 import SupervisorJobsitePage from "../src/app/supervisor/jobsites/[id]/page";
 
 describe("project entry pages", () => {
@@ -175,6 +179,28 @@ describe("project entry pages", () => {
     await expect(Page({ params })).rejects.toThrow("Project access is required");
   });
 
+  it("shows verified supervisor identity and logout on a direct jobsite screen", async () => {
+    authorization.requireProjectAccess.mockResolvedValue({
+      userId: "clerk_supervisor_1",
+      name: "Field Supervisor",
+      email: "supervisor@example.com",
+      role: "supervisor",
+      projectId: "project_1",
+      companyId: "company_1",
+    });
+
+    const markup = renderToStaticMarkup(
+      await SupervisorJobsitePage({
+        params: Promise.resolve({ id: "project_1" }),
+      }),
+    );
+
+    expect(markup).toContain("Field Supervisor");
+    expect(markup).toContain("supervisor@example.com");
+    expect(markup).toContain("Log out");
+    expect(markup).toContain(">Supervisor</span>");
+  });
+
   it("loads the settings editor from the authorized project and company scope", async () => {
     authorization.requireProjectAccess.mockResolvedValue({
       role: "admin",
@@ -239,5 +265,28 @@ describe("project entry pages", () => {
       role: { $in: ["supervisor", "worker"] },
       isActive: { $ne: false },
     });
+  });
+
+  it("keeps legacy crew profiles visible with fallback display values", async () => {
+    const profileLean = vi.fn().mockResolvedValue([
+      {
+        _id: "legacy_worker",
+        role: "worker",
+        trade: "general_laborer",
+        workerType: "general_laborer",
+        isActive: true,
+        clerkUserId: "clerk_worker_1",
+      },
+    ]);
+    persistence.userProfileFind.mockReturnValue({
+      select: vi.fn().mockReturnThis(),
+      sort: vi.fn().mockReturnValue({ lean: profileLean }),
+    });
+
+    const markup = renderToStaticMarkup(await AdminCrewPage());
+
+    expect(markup).toContain("Legacy profile");
+    expect(markup).toContain("Email unavailable");
+    expect(markup).toContain("General Laborer");
   });
 });

@@ -10,6 +10,10 @@ import {
 } from "@tanstack/react-table";
 import { z } from "zod";
 import {
+  SessionControls,
+  type SessionIdentity,
+} from "@/components/auth/session-controls";
+import {
   ProjectSiteMap,
   type ProjectSitePin,
   type ProjectSiteSubZone,
@@ -1424,9 +1428,11 @@ export function ProductionReportCard({
 }
 
 export function SupervisorJobsiteWorkspace({
+  identity,
   project,
   workPackages,
 }: {
+  identity: SessionIdentity;
   project: SupervisorJobsiteProject;
   workPackages: SupervisorWorkPackage[];
 }) {
@@ -1749,15 +1755,18 @@ export function SupervisorJobsiteWorkspace({
               Supervisor command · project time zone {project.timeZone}
             </p>
           </div>
-          <label className="block text-sm font-medium">
-            Work date
-            <input
-              className="mt-1 min-h-10 rounded-md border border-input bg-background px-3 py-2 tabular-nums"
-              onChange={(event) => setWorkDate(event.target.value)}
-              type="date"
-              value={workDate}
-            />
-          </label>
+          <div className="flex flex-col items-start gap-3 sm:items-end">
+            <SessionControls identity={identity} className="justify-end" />
+            <label className="block text-sm font-medium">
+              Work date
+              <input
+                className="mt-1 min-h-10 rounded-md border border-input bg-background px-3 py-2 tabular-nums"
+                onChange={(event) => setWorkDate(event.target.value)}
+                type="date"
+                value={workDate}
+              />
+            </label>
+          </div>
         </div>
         {dateError ? (
           <p className="mt-3 text-sm text-red-700" role="alert">

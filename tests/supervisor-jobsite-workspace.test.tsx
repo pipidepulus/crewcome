@@ -4,6 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../src/components/admin/project-site-map", () => ({
   ProjectSiteMap: () => <div role="region" aria-label="Project site map" />,
 }));
+vi.mock("@clerk/nextjs", () => ({
+  useClerk: () => ({ signOut: vi.fn() }),
+}));
 
 import { SupervisorJobsiteWorkspace } from "../src/components/supervisor/supervisor-jobsite-workspace";
 
@@ -11,6 +14,11 @@ describe("supervisor jobsite workspace", () => {
   it("renders the four scoped work tabs and reconciliation bar", () => {
     const markup = renderToStaticMarkup(
       <SupervisorJobsiteWorkspace
+        identity={{
+          name: "Sam Supervisor",
+          email: "sam@example.com",
+          role: "Supervisor",
+        }}
         project={{
           id: "project-1",
           name: "Warehouse",
@@ -54,6 +62,9 @@ describe("supervisor jobsite workspace", () => {
     );
 
     expect(markup).toContain("Warehouse");
+    expect(markup).toContain("Sam Supervisor");
+    expect(markup).toContain("sam@example.com");
+    expect(markup).toContain("Log out");
     const headerClass = markup.match(/<header class="([^"]*)"/)?.[1] ?? "";
     expect(headerClass.split(/\s+/)).toEqual(
       expect.arrayContaining(["sticky", "top-0"]),

@@ -40,6 +40,11 @@ export default async function SupervisorJobsitePage({
 
   return (
     <SupervisorJobsiteWorkspace
+      identity={{
+        name: access.name?.trim() || access.email?.trim() || "Supervisor",
+        email: access.email ?? "",
+        role: "Supervisor",
+      }}
       project={{
         id: project._id,
         name: project.name,

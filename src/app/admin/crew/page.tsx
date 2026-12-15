@@ -1,6 +1,7 @@
 import { CrewManager } from "../../../components/admin/crew-manager";
 import { requireCompanyRole } from "../../../lib/auth";
 import connectMongo from "../../../lib/connect-mongodb";
+import { serializeCrewProfile } from "../../../lib/crew-profile";
 import { UserProfile } from "../../../lib/models/user-profile";
 
 export const dynamic = "force-dynamic";
@@ -15,32 +16,13 @@ export default async function AdminCrewPage() {
     .select("_id name email role isActive clerkUserId trade workerType")
     .sort({ role: 1, name: 1 })
     .lean();
-  const initialMembers = profiles.flatMap((profile) => {
-    if (
-      typeof profile.name !== "string" ||
-      typeof profile.email !== "string" ||
-      (profile.role !== "admin" &&
-        profile.role !== "supervisor" &&
-        profile.role !== "worker")
-    ) {
-      return [];
-    }
-
-    const trade = profile.trade ?? profile.workerType;
-    return [
-      {
-        id: profile._id.toString(),
-        name: profile.name,
-        email: profile.email,
-        role: profile.role,
-        isActive: profile.isActive !== false,
-        hasPwaLogin:
-          typeof profile.clerkUserId === "string" &&
-          profile.clerkUserId.length > 0,
-        ...(trade ? { trade, workerType: trade } : {}),
-      },
-    ];
-  });
+  const initialMembers = profiles.flatMap((profile) =>
+    profile.role === "admin" ||
+    profile.role === "supervisor" ||
+    profile.role === "worker"
+      ? [serializeCrewProfile(profile)]
+      : [],
+  );
 
   return (
     <div className="space-y-8">
