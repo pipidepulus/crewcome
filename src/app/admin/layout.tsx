@@ -2,6 +2,8 @@ import { AdminShell, type AdminProjectOption } from "../../components/admin/admi
 import { requireCompanyRole } from "../../lib/auth";
 import connectToDatabase from "../../lib/connect-mongodb";
 import { Project } from "../../lib/models/project";
+import { redirect } from "next/navigation";
+import type { SessionIdentity } from "../../components/auth/session-controls";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +12,10 @@ export default async function AdminLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const principal = await requireCompanyRole(["admin"]);
+  const principal = await requireCompanyRole(["admin", "supervisor", "worker"]);
+  if (principal.role !== "admin") {
+    redirect("/field");
+  }
   await connectToDatabase();
 
   const projectDocuments = await Project.find({
@@ -25,6 +30,15 @@ export default async function AdminLayout({
     code: project.code,
     status: project.status,
   }));
+  const identity: SessionIdentity = {
+    name: principal.name?.trim() || principal.email?.trim() || principal.userId,
+    email: principal.email?.trim() ?? "",
+    role: "Admin",
+  };
 
-  return <AdminShell projects={projects}>{children}</AdminShell>;
+  return (
+    <AdminShell projects={projects} identity={identity}>
+      {children}
+    </AdminShell>
+  );
 }

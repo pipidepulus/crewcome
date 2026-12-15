@@ -1,0 +1,89 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  requireCompanyRole: vi.fn(),
+  redirect: vi.fn(),
+  projectFind: vi.fn(),
+  connectToDatabase: vi.fn(),
+}));
+
+vi.mock("@/lib/auth", () => ({
+  requireCompanyRole: mocks.requireCompanyRole,
+}));
+
+vi.mock("next/navigation", () => ({
+  redirect: (destination: string) => {
+    mocks.redirect(destination);
+    throw new Error("NEXT_REDIRECT");
+  },
+}));
+
+vi.mock("@/lib/connect-mongodb", () => ({
+  default: mocks.connectToDatabase,
+}));
+
+vi.mock("@/lib/models/project", () => ({
+  Project: { find: mocks.projectFind },
+}));
+
+vi.mock("@/components/admin/admin-shell", () => ({
+  AdminShell: ({ children }: { children: React.ReactNode }) => children,
+}));
+
+import AdminLayout from "../src/app/admin/layout";
+
+describe("admin role boundary", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each(["supervisor", "worker"] as const)(
+    "redirects %s away from the admin workspace",
+    async (role) => {
+      mocks.requireCompanyRole.mockResolvedValue({
+        role,
+        companyId: "company_1",
+        userId: "user_1",
+      });
+
+      await expect(AdminLayout({ children: null })).rejects.toThrow("NEXT_REDIRECT");
+
+      expect(mocks.requireCompanyRole).toHaveBeenCalledWith([
+        "admin",
+        "supervisor",
+        "worker",
+      ]);
+      expect(mocks.redirect).toHaveBeenCalledWith("/field");
+      expect(mocks.connectToDatabase).not.toHaveBeenCalled();
+    },
+  );
+
+  it("passes the verified admin profile identity to the workspace shell", async () => {
+    mocks.requireCompanyRole.mockResolvedValue({
+      role: "admin",
+      companyId: "company_1",
+      userId: "clerk_user_1",
+      name: "Riley Admin",
+      email: "riley@example.com",
+    });
+    mocks.projectFind.mockReturnValue({
+      select: () => ({
+        sort: () => ({
+          lean: async () => [],
+        }),
+      }),
+    });
+
+    const layout = await AdminLayout({ children: null });
+
+    expect(layout).toMatchObject({
+      props: {
+        identity: {
+          name: "Riley Admin",
+          email: "riley@example.com",
+          role: "Admin",
+        },
+      },
+    });
+  });
+});

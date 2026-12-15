@@ -20,6 +20,8 @@ export interface AuthorizationPrincipal {
   userId: string;
   companyId: string;
   role: CompanyRole;
+  name?: string;
+  email?: string;
 }
 
 type FindUserProfile = (clerkUserId: string) => Promise<{
@@ -27,6 +29,9 @@ type FindUserProfile = (clerkUserId: string) => Promise<{
   companyId: string;
   clerkUserId: string;
   role: CompanyRole;
+  isActive?: boolean;
+  name?: string;
+  email?: string;
 } | null>;
 
 export async function requireCompanyRole(
@@ -34,12 +39,15 @@ export async function requireCompanyRole(
   findUserProfile: FindUserProfile = async (clerkUserId) => {
     await connectToDatabase();
     const profile = await UserProfile.findOne({ clerkUserId }).lean();
-    if (!profile) return null;
+    if (!profile || profile.clerkUserId !== clerkUserId) return null;
     return {
       id: profile._id.toString(),
       companyId: profile.companyId,
       clerkUserId: profile.clerkUserId,
       role: profile.role,
+      isActive: profile.isActive,
+      name: profile.name,
+      email: profile.email,
     };
   },
 ): Promise<AuthorizationPrincipal> {
@@ -68,7 +76,7 @@ export async function requireCompanyRole(
     );
   }
 
-  if (!profile) {
+  if (!profile || profile.isActive === false) {
     throw new AuthorizationError(
       "FORBIDDEN",
       "User profile is required",
@@ -79,5 +87,11 @@ export async function requireCompanyRole(
     throw new AuthorizationError("FORBIDDEN", "Company role is not authorized");
   }
 
-  return { userId: profile.clerkUserId, companyId: profile.companyId, role: profile.role };
+  return {
+    userId: profile.clerkUserId,
+    companyId: profile.companyId,
+    role: profile.role,
+    name: profile.name,
+    email: profile.email,
+  };
 }

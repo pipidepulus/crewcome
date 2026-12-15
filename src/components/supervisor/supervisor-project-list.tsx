@@ -1,0 +1,78 @@
+import Link from "next/link";
+import { SessionControls, type SessionIdentity } from "../auth/session-controls";
+
+export interface SupervisorProjectOption {
+  id: string;
+  name: string;
+  code: string;
+  status: string;
+  usStateCode: string;
+}
+
+export function SupervisorProjectList({
+  identity,
+  projects,
+}: {
+  identity: SessionIdentity;
+  projects: SupervisorProjectOption[];
+}) {
+  return (
+    <main className="mx-auto min-h-screen max-w-5xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
+      <header className="flex flex-wrap items-start justify-between gap-5">
+        <div className="space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+            Supervisor field workspace
+          </p>
+          <h1 className="text-3xl font-semibold tracking-tight">
+            Assigned jobsites
+          </h1>
+          <p className="max-w-2xl text-sm text-muted-foreground">
+            Open a jobsite to review attendance, allocate approved hours, and
+            validate production reports.
+          </p>
+        </div>
+        <SessionControls identity={identity} className="justify-end" />
+      </header>
+
+      {projects.length === 0 ? (
+        <section className="rounded-xl border border-dashed border-border bg-card px-6 py-12 text-center">
+          <h2 className="text-xl font-semibold">No jobsites are assigned</h2>
+          <p className="mx-auto mt-2 max-w-lg text-sm text-muted-foreground">
+            Ask an administrator to assign you as the supervisor for a project.
+          </p>
+        </section>
+      ) : (
+        <ul className="grid gap-4 sm:grid-cols-2">
+          {projects.map((project) => (
+            <li key={project.id}>
+              <Link
+                href={`/supervisor/jobsites/${encodeURIComponent(project.id)}`}
+                className="group block rounded-xl border border-border bg-card p-5 shadow-sm transition-colors hover:border-primary/50 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <h2 className="text-lg font-semibold group-hover:text-primary">
+                      {project.name}
+                    </h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {project.code} · {project.usStateCode}
+                    </p>
+                  </div>
+                  <span className="rounded-md border border-border bg-muted px-2 py-1 text-xs font-medium capitalize text-muted-foreground">
+                    {project.status}
+                  </span>
+                </div>
+                <span className="mt-6 inline-flex text-sm font-medium text-primary">
+                  Open jobsite
+                  <span aria-hidden="true" className="ml-1">
+                    →
+                  </span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </main>
+  );
+}

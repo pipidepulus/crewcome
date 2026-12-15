@@ -1,22 +1,86 @@
 import { AuthorizationError, requireCompanyRole } from "../../lib/auth";
+import { redirect } from "next/navigation";
 import connectMongo from "../../lib/connect-mongodb";
 import { Project } from "../../lib/models/project";
 import { UserProfile } from "../../lib/models/user-profile";
 import { WorkPackage } from "../../lib/models/work-package";
 import { FieldWorkspace } from "../../components/field/field-workspace";
+import { SupervisorProjectList } from "../../components/supervisor/supervisor-project-list";
+import { requireProjectProfileId } from "../../lib/production-report-api";
+import type { SessionIdentity } from "../../components/auth/session-controls";
 
 export const dynamic = "force-dynamic";
 
 export default async function FieldPage() {
-  const principal = await requireCompanyRole(["worker"]);
+  const principal = await requireCompanyRole(["admin", "supervisor", "worker"]);
+  if (principal.role === "admin") {
+    redirect("/admin");
+  }
+
+  if (principal.role === "supervisor") {
+    const supervisorProfileId = await requireProjectProfileId(
+      principal.userId,
+      principal.companyId,
+    );
+    await connectMongo();
+    const profile = await UserProfile.findOne({
+      _id: supervisorProfileId,
+      clerkUserId: principal.userId,
+      companyId: principal.companyId,
+      role: "supervisor",
+      isActive: { $ne: false },
+    })
+      .select("name email")
+      .lean();
+    if (!profile) {
+      throw new AuthorizationError(
+        "FORBIDDEN",
+        "An active supervisor profile is required.",
+      );
+    }
+    const displayName = profile.name?.trim() || profile.email?.trim() || "";
+    if (!displayName) {
+      throw new AuthorizationError(
+        "UNAVAILABLE",
+        "Unable to load the current user identity.",
+      );
+    }
+    const identity: SessionIdentity = {
+      name: displayName,
+      email: profile.email?.trim() ?? "",
+      role: "Supervisor",
+    };
+    const projects = await Project.find({
+      companyId: principal.companyId,
+      supervisorId: supervisorProfileId,
+    })
+      .select("_id name code status usStateCode")
+      .sort({ name: 1 })
+      .lean();
+
+    return (
+      <SupervisorProjectList
+        identity={identity}
+        projects={projects.map((project) => ({
+          id: project._id.toString(),
+          name: project.name,
+          code: project.code,
+          status: project.status,
+          usStateCode: project.usStateCode,
+        }))}
+      />
+    );
+  }
+
   await connectMongo();
 
   const profile = await UserProfile.findOne({
     clerkUserId: principal.userId,
     companyId: principal.companyId,
     role: "worker",
+    isActive: { $ne: false },
   })
-    .select("_id")
+    .select("_id name email trade workerType")
     .lean();
   if (!profile) {
     throw new AuthorizationError(
@@ -26,6 +90,21 @@ export default async function FieldPage() {
   }
 
   const workerProfileId = profile._id.toString();
+  const displayName = profile.name?.trim() || profile.email?.trim() || "";
+  if (!displayName) {
+    throw new AuthorizationError(
+      "UNAVAILABLE",
+      "Unable to load the current user identity.",
+    );
+  }
+  const identity: SessionIdentity = {
+    name: displayName,
+    email: profile.email?.trim() ?? "",
+    role: "Worker",
+    ...(profile.trade ?? profile.workerType
+      ? { trade: profile.trade ?? profile.workerType }
+      : {}),
+  };
   const projects = await Project.find({
     companyId: principal.companyId,
     assignedWorkerIds: workerProfileId,
@@ -44,6 +123,7 @@ export default async function FieldPage() {
 
   return (
     <FieldWorkspace
+      identity={identity}
       projects={projects.map((project) => ({
         id: project._id,
         name: project.name,

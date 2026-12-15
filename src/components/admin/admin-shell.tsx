@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import type { ProjectStatus } from "@/lib/models/project";
+import { SessionControls, type SessionIdentity } from "@/components/auth/session-controls";
 
 export interface AdminProjectOption {
   id: string;
@@ -26,9 +27,11 @@ export function useAdminProjects(): readonly AdminProjectOption[] {
 
 export function AdminShell({
   projects,
+  identity,
   children,
 }: {
   projects: AdminProjectOption[];
+  identity: SessionIdentity;
   children: ReactNode;
 }) {
   const pathname = usePathname() ?? "/admin";
@@ -41,6 +44,8 @@ export function AdminShell({
     ? "Price research"
     : pathname.endsWith("/settings")
       ? "Project settings"
+      : pathname === "/admin/crew"
+        ? "Crew"
       : pathname === "/admin/exports"
         ? "Reports & exports"
         : currentProject?.name ??
@@ -128,6 +133,21 @@ export function AdminShell({
                   D
                 </span>
                 {collapsed ? null : "Dashboard"}
+              </Link>
+              <Link
+                href="/admin/crew"
+                aria-current={pathname === "/admin/crew" ? "page" : undefined}
+                title="Crew"
+                className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
+                  pathname === "/admin/crew"
+                    ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                    : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                }`}
+              >
+                <span className="grid size-5 shrink-0 place-items-center text-xs">
+                  C
+                </span>
+                {collapsed ? null : "Crew"}
               </Link>
               <Link
                 href="/admin/exports"
@@ -254,22 +274,25 @@ export function AdminShell({
                 <h1 className="truncate text-base font-semibold">{currentTitle}</h1>
               </nav>
             </div>
-            <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-              Project
-              <select
-                aria-label="Project switcher"
-                value={currentProject?.id ?? ""}
-                onChange={(event) => navigateToProject(event.target.value)}
-                className="h-10 min-w-44 rounded-md border border-input bg-card px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <option value="">All projects</option>
-                {projects.map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {project.name} · {project.code}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-3">
+              <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                Project
+                <select
+                  aria-label="Project switcher"
+                  value={currentProject?.id ?? ""}
+                  onChange={(event) => navigateToProject(event.target.value)}
+                  className="h-10 min-w-44 rounded-md border border-input bg-card px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="">All projects</option>
+                  {projects.map((project) => (
+                    <option key={project.id} value={project.id}>
+                      {project.name} · {project.code}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <SessionControls identity={identity} className="justify-end" />
+            </div>
           </header>
           <main className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8">
             {children}

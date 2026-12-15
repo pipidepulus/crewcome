@@ -8,6 +8,7 @@ const authorization = vi.hoisted(() => ({
 const persistence = vi.hoisted(() => ({
   connectMongo: vi.fn(),
   projectFind: vi.fn(),
+  userProfileFindOne: vi.fn(),
 }));
 const navigation = vi.hoisted(() => ({
   redirect: vi.fn((path: string) => {
@@ -30,6 +31,12 @@ vi.mock("../src/lib/connect-mongodb", () => ({
 vi.mock("../src/lib/models/project", () => ({
   Project: { find: persistence.projectFind },
 }));
+vi.mock("../src/lib/models/user-profile", () => ({
+  UserProfile: { findOne: persistence.userProfileFindOne },
+}));
+vi.mock("@clerk/nextjs", () => ({
+  useClerk: () => ({ signOut: vi.fn() }),
+}));
 
 import SupervisorPage from "../src/app/supervisor/page";
 
@@ -42,6 +49,13 @@ describe("supervisor project selection page", () => {
       role: "supervisor",
     });
     authorization.requireProjectProfileId.mockResolvedValue("profile-supervisor");
+    persistence.userProfileFindOne.mockReturnValue({
+      select: vi.fn().mockReturnThis(),
+      lean: vi.fn().mockResolvedValue({
+        name: "Sam Supervisor",
+        email: "sam@example.com",
+      }),
+    });
     const projectQuery = {
       select: vi.fn().mockReturnThis(),
       sort: vi.fn().mockReturnThis(),
@@ -79,8 +93,18 @@ describe("supervisor project selection page", () => {
       companyId: "company-1",
       supervisorId: "profile-supervisor",
     });
+    expect(persistence.userProfileFindOne).toHaveBeenCalledWith({
+      _id: "profile-supervisor",
+      clerkUserId: "clerk-supervisor",
+      companyId: "company-1",
+      role: "supervisor",
+      isActive: { $ne: false },
+    });
     expect(markup).toContain("Warehouse");
     expect(markup).toContain("Roadwork");
+    expect(markup).toContain("Sam Supervisor");
+    expect(markup).toContain("Supervisor");
+    expect(markup).toContain("Log out");
     expect(markup).toContain("/supervisor/jobsites/project-1");
   });
 

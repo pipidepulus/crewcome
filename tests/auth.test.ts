@@ -12,8 +12,24 @@ import { AuthorizationError, requireCompanyRole } from "../src/lib/auth";
 
 import type { CompanyRole } from "../src/lib/auth";
 
-function makeFindUserProfile(profile: { id: string; companyId: string; clerkUserId: string; role: string } | null) {
-  return vi.fn(async (_clerkUserId: string) => profile as { id: string; companyId: string; clerkUserId: string; role: CompanyRole } | null);
+function makeFindUserProfile(profile: {
+  id: string;
+  companyId: string;
+  clerkUserId: string;
+  role: string;
+  isActive?: boolean;
+  name?: string;
+  email?: string;
+} | null) {
+  return vi.fn(async (_clerkUserId: string) => profile as {
+    id: string;
+    companyId: string;
+    clerkUserId: string;
+    role: CompanyRole;
+    isActive?: boolean;
+    name?: string;
+    email?: string;
+  } | null);
 }
 
 describe("company authorization", () => {
@@ -28,11 +44,15 @@ describe("company authorization", () => {
       companyId: "company_1",
       clerkUserId: "user_1",
       role: "admin",
+      name: "Riley Admin",
+      email: "riley@example.com",
     });
     await expect(requireCompanyRole(["admin"], findUserProfile)).resolves.toEqual({
       userId: "user_1",
       companyId: "company_1",
       role: "admin",
+      name: "Riley Admin",
+      email: "riley@example.com",
     });
     expect(findUserProfile).toHaveBeenCalledWith("user_1");
   });
@@ -62,6 +82,7 @@ describe("company authorization", () => {
   it.each([
     ["no profile", null],
     ["disallowed role", { id: "profile_1", companyId: "company_1", clerkUserId: "user_1", role: "worker" }],
+    ["inactive profile", { id: "profile_1", companyId: "company_1", clerkUserId: "user_1", role: "admin", isActive: false }],
   ])("denies %s", async (_label, profile) => {
     const findUserProfile = makeFindUserProfile(profile);
     await expect(requireCompanyRole(["admin"], findUserProfile)).rejects.toMatchObject({

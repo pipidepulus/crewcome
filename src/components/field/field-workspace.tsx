@@ -30,6 +30,10 @@ import {
   type FieldReportDrafts,
 } from "../../lib/field-report-drafts";
 import { compressFieldPhoto } from "../../lib/field-photo-compression";
+import {
+  SessionControls,
+  type SessionIdentity,
+} from "../auth/session-controls";
 
 export interface FieldProjectOption {
   id: string;
@@ -48,6 +52,7 @@ export interface FieldWorkPackageOption {
 }
 
 interface FieldWorkspaceProps {
+  identity: SessionIdentity;
   projects: FieldProjectOption[];
   packages: FieldWorkPackageOption[];
 }
@@ -286,6 +291,7 @@ function formatShiftTime(value: string, timeZone: string): string {
 }
 
 export function FieldWorkspace({
+  identity,
   projects,
   packages,
 }: FieldWorkspaceProps) {
@@ -809,16 +815,21 @@ export function FieldWorkspace({
   if (!activeProject) {
     return (
       <main className="min-h-screen bg-slate-50 px-4 py-10 text-slate-950">
-        <section className="mx-auto max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-700">
-            Crewcome Field
-          </p>
-          <h1 className="mt-2 text-2xl font-bold">No active jobsite assigned</h1>
-          <p className="mt-3 text-sm leading-6 text-slate-600">
-            Ask your company administrator to assign you to an active project
-            before submitting attendance or production records.
-          </p>
-        </section>
+        <div className="mx-auto max-w-lg">
+          <SessionControls identity={identity} className="mb-6 justify-end" />
+          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-700">
+              Crewcome Field
+            </p>
+            <h1 className="mt-2 text-2xl font-bold">
+              No active jobsite assigned
+            </h1>
+            <p className="mt-3 text-sm leading-6 text-slate-600">
+              Ask your company administrator to assign you to an active project
+              before submitting attendance or production records.
+            </p>
+          </section>
+        </div>
       </main>
     );
   }
@@ -837,6 +848,7 @@ export function FieldWorkspace({
   return (
     <main className="min-h-screen bg-slate-50 text-slate-950">
       <div className="mx-auto max-w-lg px-4 pb-10 pt-5 sm:px-6">
+        <SessionControls identity={identity} className="mb-5 justify-end" />
         <header className="mb-5">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-700">
             Crewcome Field
