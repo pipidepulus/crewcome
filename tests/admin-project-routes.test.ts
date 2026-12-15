@@ -7,6 +7,10 @@ const mocks = vi.hoisted(() => ({
   projectCreate: vi.fn(),
   userProfileFindOne: vi.fn(),
   userProfileFind: vi.fn(),
+  userProfileUpdateMany: vi.fn(),
+  startSession: vi.fn(),
+  withTransaction: vi.fn(),
+  endSession: vi.fn(),
 }));
 
 vi.mock("../src/lib/auth", async (importOriginal) => {
@@ -32,8 +36,20 @@ vi.mock("../src/lib/models/user-profile", () => ({
   UserProfile: {
     findOne: mocks.userProfileFindOne,
     find: mocks.userProfileFind,
+    updateMany: mocks.userProfileUpdateMany,
   },
 }));
+
+vi.mock("mongoose", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("mongoose")>();
+  return {
+    ...actual,
+    default: {
+      ...actual.default,
+      startSession: mocks.startSession,
+    },
+  };
+});
 
 import { GET, POST } from "../src/app/api/admin/projects/route";
 
@@ -75,11 +91,33 @@ function requestWithJson(method: string, value: unknown): Request {
   });
 }
 
+function sessionQuery(value: unknown) {
+  return {
+    session: vi.fn().mockReturnThis(),
+    lean: vi.fn().mockResolvedValue(value),
+  };
+}
+
 describe("admin project collection route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.requireCompanyRole.mockResolvedValue(principal);
     mocks.connectMongo.mockResolvedValue(undefined);
+    mocks.withTransaction.mockImplementation((callback) => callback());
+    mocks.startSession.mockResolvedValue({
+      withTransaction: mocks.withTransaction,
+      endSession: mocks.endSession,
+    });
+    mocks.userProfileUpdateMany.mockImplementation(async (filter: {
+      $or: Array<{ _id: string | { $in: string[] } }>;
+    }) => ({
+      modifiedCount: filter.$or.reduce(
+        (count: number, condition) =>
+          count +
+          (typeof condition._id === "string" ? 1 : condition._id.$in.length),
+        0,
+      ),
+    }));
   });
 
   it("lists only the signed-in admin's company projects", async () => {
@@ -100,14 +138,12 @@ describe("admin project collection route", () => {
   it("creates a project with server-derived company and audit fields", async () => {
     const supervisor = { _id: projectInput.supervisorId };
     const worker = { _id: projectInput.assignedWorkerIds[0] };
-    const findOneLean = vi.fn().mockResolvedValue(supervisor);
-    const findLean = vi.fn().mockResolvedValue([worker]);
-    mocks.userProfileFindOne.mockReturnValue({ lean: findOneLean });
-    mocks.userProfileFind.mockReturnValue({ lean: findLean });
-    mocks.projectCreate.mockResolvedValue({
+    mocks.userProfileFindOne.mockReturnValue(sessionQuery(supervisor));
+    mocks.userProfileFind.mockReturnValue(sessionQuery([worker]));
+    mocks.projectCreate.mockResolvedValue([{
       _id: "project_1",
       companyId: "company_1",
-    });
+    }]);
 
     const response = await POST(
       requestWithJson("POST", { ...projectInput, companyId: "other_company" }),
@@ -126,7 +162,8 @@ describe("admin project collection route", () => {
       role: "worker",
       isActive: { $ne: false },
     });
-    expect(mocks.projectCreate).toHaveBeenCalledWith(
+    const [documents, options] = mocks.projectCreate.mock.calls[0];
+    expect(documents).toEqual([
       expect.objectContaining({
         companyId: "company_1",
         createdByAdminId: "clerk_admin_1",
@@ -135,19 +172,33 @@ describe("admin project collection route", () => {
         supervisorId: projectInput.supervisorId,
         assignedWorkerIds: projectInput.assignedWorkerIds,
       }),
+    ]);
+    expect(options).toEqual({ session: expect.any(Object) });
+    expect(mocks.userProfileUpdateMany).toHaveBeenCalledWith(
+      {
+        companyId: "company_1",
+        isActive: { $ne: false },
+        $or: [
+          { _id: projectInput.supervisorId, role: "supervisor" },
+          {
+            _id: { $in: projectInput.assignedWorkerIds },
+            role: "worker",
+          },
+        ],
+      },
+      { $inc: { __v: 1 } },
+      { session: expect.any(Object), timestamps: false },
     );
   });
 
   it("persists the optional site address on project creation", async () => {
     const supervisor = { _id: projectInput.supervisorId };
-    const findOneLean = vi.fn().mockResolvedValue(supervisor);
-    const findLean = vi.fn().mockResolvedValue([]);
-    mocks.userProfileFindOne.mockReturnValue({ lean: findOneLean });
-    mocks.userProfileFind.mockReturnValue({ lean: findLean });
-    mocks.projectCreate.mockResolvedValue({
+    mocks.userProfileFindOne.mockReturnValue(sessionQuery(supervisor));
+    mocks.userProfileFind.mockReturnValue(sessionQuery([]));
+    mocks.projectCreate.mockResolvedValue([{
       _id: "project_1",
       companyId: "company_1",
-    });
+    }]);
 
     const response = await POST(
       requestWithJson("POST", {
@@ -158,15 +209,13 @@ describe("admin project collection route", () => {
     );
 
     expect(response.status).toBe(201);
-    expect(mocks.projectCreate).toHaveBeenCalledWith(
+    expect(mocks.projectCreate.mock.calls[0][0]).toEqual([
       expect.objectContaining({ address: "123 Jobsite Avenue" }),
-    );
+    ]);
   });
 
   it("rejects a supervisor outside the current company", async () => {
-    mocks.userProfileFindOne.mockReturnValue({
-      lean: vi.fn().mockResolvedValue(null),
-    });
+    mocks.userProfileFindOne.mockReturnValue(sessionQuery(null));
 
     const response = await POST(requestWithJson("POST", projectInput));
 
@@ -175,12 +224,10 @@ describe("admin project collection route", () => {
   });
 
   it("does not create projects with inactive crew members", async () => {
-    mocks.userProfileFindOne.mockReturnValue({
-      lean: vi.fn().mockResolvedValue({ _id: projectInput.supervisorId }),
-    });
-    mocks.userProfileFind.mockReturnValue({
-      lean: vi.fn().mockResolvedValue([]),
-    });
+    mocks.userProfileFindOne.mockReturnValue(
+      sessionQuery({ _id: projectInput.supervisorId }),
+    );
+    mocks.userProfileFind.mockReturnValue(sessionQuery([]));
 
     const response = await POST(
       requestWithJson("POST", projectInput),
@@ -194,5 +241,25 @@ describe("admin project collection route", () => {
       isActive: { $ne: false },
     });
     expect(mocks.projectCreate).not.toHaveBeenCalled();
+  });
+
+  it("rejects a crew assignment if a selected profile changes before reservation", async () => {
+    mocks.userProfileFindOne.mockReturnValue(
+      sessionQuery({ _id: projectInput.supervisorId }),
+    );
+    mocks.userProfileFind.mockReturnValue(
+      sessionQuery([{ _id: projectInput.assignedWorkerIds[0] }]),
+    );
+    mocks.userProfileUpdateMany.mockResolvedValue({ modifiedCount: 1 });
+
+    const response = await POST(requestWithJson("POST", projectInput));
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      error: "Project crew changed while it was being assigned. Reload and try again.",
+    });
+    expect(mocks.projectCreate).not.toHaveBeenCalled();
+    expect(mocks.withTransaction).toHaveBeenCalledOnce();
+    expect(mocks.endSession).toHaveBeenCalledOnce();
   });
 });

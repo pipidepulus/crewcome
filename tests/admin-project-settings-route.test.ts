@@ -7,6 +7,10 @@ const mocks = vi.hoisted(() => ({
   projectFindOneAndUpdate: vi.fn(),
   userProfileFindOne: vi.fn(),
   userProfileFind: vi.fn(),
+  userProfileUpdateMany: vi.fn(),
+  startSession: vi.fn(),
+  withTransaction: vi.fn(),
+  endSession: vi.fn(),
   repository: {},
 }));
 
@@ -33,8 +37,20 @@ vi.mock("../src/lib/models/user-profile", () => ({
   UserProfile: {
     findOne: mocks.userProfileFindOne,
     find: mocks.userProfileFind,
+    updateMany: mocks.userProfileUpdateMany,
   },
 }));
+
+vi.mock("mongoose", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("mongoose")>();
+  return {
+    ...actual,
+    default: {
+      ...actual.default,
+      startSession: mocks.startSession,
+    },
+  };
+});
 
 import { PATCH } from "../src/app/api/admin/projects/[id]/route";
 
@@ -110,6 +126,13 @@ function settingsRequest(value: unknown): Request {
   });
 }
 
+function sessionQuery(value: unknown) {
+  return {
+    session: vi.fn().mockReturnThis(),
+    lean: vi.fn().mockResolvedValue(value),
+  };
+}
+
 describe("admin project settings route", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -122,15 +145,26 @@ describe("admin project settings route", () => {
       role: "admin",
     });
     mocks.connectMongo.mockResolvedValue(undefined);
-    mocks.projectFindOne.mockReturnValue({
-      lean: vi.fn().mockResolvedValue(currentProject()),
+    mocks.withTransaction.mockImplementation((callback) => callback());
+    mocks.startSession.mockResolvedValue({
+      withTransaction: mocks.withTransaction,
+      endSession: mocks.endSession,
     });
-    mocks.userProfileFindOne.mockReturnValue({
-      lean: vi.fn().mockResolvedValue({ _id: supervisorId }),
-    });
-    mocks.userProfileFind.mockReturnValue({
-      lean: vi.fn().mockResolvedValue([{ _id: workerId }]),
-    });
+    mocks.userProfileUpdateMany.mockImplementation(async (filter: {
+      $or: Array<{ _id: string | { $in: string[] } }>;
+    }) => ({
+      modifiedCount: filter.$or.reduce(
+        (count: number, condition) =>
+          count +
+          (typeof condition._id === "string" ? 1 : condition._id.$in.length),
+        0,
+      ),
+    }));
+    mocks.projectFindOne.mockReturnValue(sessionQuery(currentProject()));
+    mocks.userProfileFindOne.mockReturnValue(
+      sessionQuery({ _id: supervisorId }),
+    );
+    mocks.userProfileFind.mockReturnValue(sessionQuery([{ _id: workerId }]));
     mocks.projectFindOneAndUpdate.mockReturnValue({
       lean: vi.fn().mockResolvedValue({
         ...currentProject(),
@@ -219,6 +253,11 @@ describe("admin project settings route", () => {
       ]),
     );
     expect(update.$push.laborRateHistory.$each).toHaveLength(2);
+    expect(mocks.projectFindOneAndUpdate.mock.calls[0][2]).toEqual({
+      new: true,
+      runValidators: true,
+      session: expect.any(Object),
+    });
   });
 
   it("persists an optional site address when saving project settings", async () => {
@@ -233,9 +272,7 @@ describe("admin project settings route", () => {
   });
 
   it("rejects team members outside the project company without updating", async () => {
-    mocks.userProfileFindOne.mockReturnValue({
-      lean: vi.fn().mockResolvedValue(null),
-    });
+    mocks.userProfileFindOne.mockReturnValue(sessionQuery(null));
 
     const response = await PATCH(
       settingsRequest(settingsInput()),
@@ -248,9 +285,7 @@ describe("admin project settings route", () => {
 
   it("rejects adding inactive workers not already assigned to the project", async () => {
     const inactiveWorkerId = "cccccccccccccccccccccccc";
-    mocks.userProfileFind.mockReturnValue({
-      lean: vi.fn().mockResolvedValue([]),
-    });
+    mocks.userProfileFind.mockReturnValue(sessionQuery([]));
 
     const response = await PATCH(
       settingsRequest(settingsInput({ assignedWorkerIds: [inactiveWorkerId] })),
@@ -268,6 +303,40 @@ describe("admin project settings route", () => {
       ],
     });
     expect(mocks.projectFindOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it("rejects a crew assignment if a profile changes before reservation", async () => {
+    const newWorkerId = "cccccccccccccccccccccccc";
+    mocks.userProfileFind.mockReturnValue(
+      sessionQuery([{ _id: newWorkerId }]),
+    );
+    mocks.userProfileUpdateMany.mockResolvedValue({ modifiedCount: 0 });
+
+    const response = await PATCH(
+      settingsRequest(settingsInput({ assignedWorkerIds: [newWorkerId] })),
+      { params: Promise.resolve({ id: "project_1" }) },
+    );
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      error: "Project crew changed while it was being assigned. Reload and try again.",
+    });
+    expect(mocks.projectFindOneAndUpdate).not.toHaveBeenCalled();
+    expect(mocks.userProfileUpdateMany).toHaveBeenCalledWith(
+      {
+        companyId: "company_1",
+        isActive: { $ne: false },
+        $or: [
+          {
+            _id: { $in: [newWorkerId] },
+            role: "worker",
+          },
+        ],
+      },
+      { $inc: { __v: 1 } },
+      { session: expect.any(Object), timestamps: false },
+    );
+    expect(mocks.endSession).toHaveBeenCalledOnce();
   });
 
   it("rejects stale project settings before validating team changes", async () => {

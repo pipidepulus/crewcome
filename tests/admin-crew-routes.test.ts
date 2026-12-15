@@ -8,6 +8,9 @@ const mocks = vi.hoisted(() => ({
   profileFindOneAndUpdate: vi.fn(),
   profileCreate: vi.fn(),
   projectExists: vi.fn(),
+  startSession: vi.fn(),
+  withTransaction: vi.fn(),
+  endSession: vi.fn(),
 }));
 
 vi.mock("../src/lib/auth", async (importOriginal) => {
@@ -37,6 +40,17 @@ vi.mock("../src/lib/models/project", () => ({
   },
 }));
 
+vi.mock("mongoose", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("mongoose")>();
+  return {
+    ...actual,
+    default: {
+      ...actual.default,
+      startSession: mocks.startSession,
+    },
+  };
+});
+
 import { GET, POST } from "../src/app/api/admin/crew/route";
 import { PATCH } from "../src/app/api/admin/crew/[id]/route";
 
@@ -48,10 +62,18 @@ const principal = {
 
 function query(value: unknown) {
   return {
+    session: vi.fn().mockReturnThis(),
     select: vi.fn().mockReturnThis(),
     sort: vi.fn().mockReturnThis(),
     lean: vi.fn().mockResolvedValue(value),
   };
+}
+
+function existsQuery(value: unknown) {
+  const result = Promise.resolve(value);
+  return Object.assign(result, {
+    session: vi.fn().mockReturnValue(result),
+  });
 }
 
 function profile(id: string, values: Record<string, unknown>) {
@@ -74,10 +96,15 @@ describe("admin crew routes", () => {
     vi.clearAllMocks();
     mocks.requireCompanyRole.mockResolvedValue(principal);
     mocks.connectMongo.mockResolvedValue(undefined);
+    mocks.withTransaction.mockImplementation((callback) => callback());
+    mocks.startSession.mockResolvedValue({
+      withTransaction: mocks.withTransaction,
+      endSession: mocks.endSession,
+    });
     mocks.profileFind.mockReturnValue(query([]));
     mocks.profileFindOne.mockReturnValue(query(null));
     mocks.profileFindOneAndUpdate.mockReturnValue(query(null));
-    mocks.projectExists.mockResolvedValue(null);
+    mocks.projectExists.mockReturnValue(existsQuery(null));
   });
 
   it("lists company admins and crew without exposing another company", async () => {
@@ -304,8 +331,14 @@ describe("admin crew routes", () => {
           isActive: false,
         }),
       },
-      { new: true, runValidators: true },
+      expect.objectContaining({
+        new: true,
+        runValidators: true,
+        session: expect.any(Object),
+      }),
     );
+    expect(mocks.withTransaction).toHaveBeenCalledOnce();
+    expect(mocks.endSession).toHaveBeenCalledOnce();
     await expect(response.json()).resolves.toMatchObject({
       role: "worker",
       trade: "general_laborer",
@@ -321,7 +354,7 @@ describe("admin crew routes", () => {
     mocks.profileFindOne.mockReturnValue(
       query(profile(id, { role: "supervisor" })),
     );
-    mocks.projectExists.mockResolvedValue({ _id: "project_1" });
+    mocks.projectExists.mockReturnValue(existsQuery({ _id: "project_1" }));
 
     const response = await PATCH(
       request("PATCH", body),
@@ -337,6 +370,9 @@ describe("admin crew routes", () => {
       companyId: "company_1",
       $or: [{ supervisorId: id }, { assignedWorkerIds: id }],
     });
+    expect(mocks.projectExists.mock.results[0].value.session).toHaveBeenCalledWith(
+      expect.any(Object),
+    );
     expect(mocks.profileFindOneAndUpdate).not.toHaveBeenCalled();
   });
 

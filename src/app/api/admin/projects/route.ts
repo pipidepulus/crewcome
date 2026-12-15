@@ -1,9 +1,14 @@
 import { randomUUID } from "node:crypto";
+import mongoose from "mongoose";
 import { requireCompanyRole } from "../../../../lib/auth";
 import connectMongo from "../../../../lib/connect-mongodb";
 import { priceResearchApiError } from "../../../../lib/price-research-api";
 import { Project } from "../../../../lib/models/project";
 import { UserProfile } from "../../../../lib/models/user-profile";
+import {
+  lockNewProjectCrewAssignments,
+  ProjectCrewAssignmentConflict,
+} from "../../../../lib/project-crew-assignment";
 import {
   isWorkerType,
   projectConfigurationSchema,
@@ -31,76 +36,113 @@ export async function POST(request: Request): Promise<Response> {
     await connectMongo();
 
     const input = projectConfigurationSchema.parse(await request.json());
-    const supervisor = await UserProfile.findOne({
-      _id: input.supervisorId,
-      companyId: principal.companyId,
-      role: "supervisor",
-      isActive: { $ne: false },
-    }).lean();
-
-    if (!supervisor) {
-      return Response.json(
-        { error: "Select a supervisor from your company." },
-        { status: 400 },
-      );
-    }
-
-    const workers =
-      input.assignedWorkerIds.length === 0
-        ? []
-        : await UserProfile.find({
-            _id: { $in: input.assignedWorkerIds },
+    const session = await mongoose.startSession();
+    try {
+      const response = await session.withTransaction(
+        async (): Promise<Response> => {
+          const supervisor = await UserProfile.findOne({
+            _id: input.supervisorId,
             companyId: principal.companyId,
-            role: "worker",
+            role: "supervisor",
             isActive: { $ne: false },
-          }).lean();
+          })
+            .session(session)
+            .lean();
 
-    if (workers.length !== input.assignedWorkerIds.length) {
-      return Response.json(
-        { error: "Every assigned worker must belong to your company." },
-        { status: 400 },
-      );
-    }
+          if (!supervisor) {
+            return Response.json(
+              { error: "Select a supervisor from your company." },
+              { status: 400 },
+            );
+          }
 
-    const now = new Date();
-    const laborRatesUsd = toWorkerRates(input.laborRatesUsd);
-    const laborRateHistory = Object.entries(laborRatesUsd).map(
-      ([workerType, rateUsd]) => {
-        if (!isWorkerType(workerType) || rateUsd === undefined) {
-          throw new Error("Invalid labor rate configuration.");
-        }
+          const workers =
+            input.assignedWorkerIds.length === 0
+              ? []
+              : await UserProfile.find({
+                  _id: { $in: input.assignedWorkerIds },
+                  companyId: principal.companyId,
+                  role: "worker",
+                  isActive: { $ne: false },
+                })
+                  .session(session)
+                  .lean();
 
-        return {
-          workerType,
-          rateUsd,
-          effectiveAt: now,
-          confirmedByAdminId: principal.userId,
-        };
-      },
-    );
+          if (workers.length !== input.assignedWorkerIds.length) {
+            return Response.json(
+              { error: "Every assigned worker must belong to your company." },
+              { status: 400 },
+            );
+          }
 
-    const project = await Project.create({
-      ...input,
-      _id: randomUUID(),
-      companyId: principal.companyId,
-      status: "planning",
-      isDemoSeed: false,
-      supervisorId: supervisor._id.toString(),
-      assignedWorkerIds: workers.map(({ _id }) => _id.toString()),
-      laborRatesUsd,
-      timeZoneHistory: [
-        {
-          timeZone: input.timeZone,
-          effectiveAt: now,
-          confirmedByAdminId: principal.userId,
+          const supervisorId = supervisor._id.toString();
+          const workerIds = workers.map(({ _id }) => _id.toString());
+          await lockNewProjectCrewAssignments({
+            companyId: principal.companyId,
+            supervisorId,
+            workerIds,
+            session,
+          });
+
+          const now = new Date();
+          const laborRatesUsd = toWorkerRates(input.laborRatesUsd);
+          const laborRateHistory = Object.entries(laborRatesUsd).map(
+            ([workerType, rateUsd]) => {
+              if (!isWorkerType(workerType) || rateUsd === undefined) {
+                throw new Error("Invalid labor rate configuration.");
+              }
+
+              return {
+                workerType,
+                rateUsd,
+                effectiveAt: now,
+                confirmedByAdminId: principal.userId,
+              };
+            },
+          );
+
+          const [project] = await Project.create(
+            [
+              {
+                ...input,
+                _id: randomUUID(),
+                companyId: principal.companyId,
+                status: "planning",
+                isDemoSeed: false,
+                supervisorId,
+                assignedWorkerIds: workerIds,
+                laborRatesUsd,
+                timeZoneHistory: [
+                  {
+                    timeZone: input.timeZone,
+                    effectiveAt: now,
+                    confirmedByAdminId: principal.userId,
+                  },
+                ],
+                laborRateHistory,
+                createdByAdminId: principal.userId,
+              },
+            ],
+            { session },
+          );
+
+          if (!project) {
+            throw new Error("Project creation transaction returned no document.");
+          }
+          return Response.json(project, { status: 201 });
         },
-      ],
-      laborRateHistory,
-      createdByAdminId: principal.userId,
-    });
-
-    return Response.json(project, { status: 201 });
+      );
+      if (!response) {
+        throw new Error("Project creation transaction returned no response.");
+      }
+      return response;
+    } finally {
+      await session.endSession();
+    }
   } catch (error) {
+    if (error instanceof ProjectCrewAssignmentConflict) {
+      return Response.json({ error: error.message }, { status: 409 });
+    }
     return priceResearchApiError(error, "Unable to create the project.");
   }
 }
