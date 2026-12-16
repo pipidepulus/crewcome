@@ -95,20 +95,6 @@ function buildClerkServices(clerkUserId: string) {
         workerType: profile.workerType,
       };
     },
-    claimFirstAdmin: async (companyId: string, registrationUserId: string) => {
-      await connectToDatabase();
-      const existingAdmin = await UserProfile.exists({ companyId, role: "admin" });
-      if (existingAdmin) return false;
-
-      const reservation = await Company.updateOne(
-        {
-          _id: companyId,
-          adminBootstrapClerkUserId: { $in: [null, registrationUserId] },
-        },
-        { $set: { adminBootstrapClerkUserId: registrationUserId } },
-      );
-      return reservation.matchedCount === 1;
-    },
     ensureEligible: (userId: string) => registrationRepository.ensureEligible(userId),
     claim: (userId: string) => registrationRepository.claim(userId),
     retryAttempted: (userId: string) => registrationRepository.retryAttempted(userId),
@@ -254,8 +240,9 @@ export async function POST(request: Request) {
 
     const profile = await UserProfile.findOne({ clerkUserId: userId }).lean();
     if (!profile) {
+      console.error("Registration completed without a profile");
       return NextResponse.json(
-        { error: "Registration completed but profile not found" },
+        { error: "Registration failed" },
         { status: 500 },
       );
     }
@@ -278,9 +265,12 @@ export async function POST(request: Request) {
       { status: 201 },
     );
   } catch (cause) {
-    const message =
-      cause instanceof Error ? cause.message : "Registration failed";
-    const status = cause instanceof RegistrationDeniedError ? 403 : 500;
-    return NextResponse.json({ error: message }, { status });
+    if (cause instanceof RegistrationDeniedError) {
+      return NextResponse.json({ error: cause.message }, { status: 403 });
+    }
+    console.error("Registration failed", {
+      type: cause instanceof Error ? cause.name : typeof cause,
+    });
+    return NextResponse.json({ error: "Registration failed" }, { status: 500 });
   }
 }

@@ -62,15 +62,14 @@ function RegistrationCompletion() {
       <CardHeader>
         <CardTitle>Complete registration</CardTitle>
         <CardDescription>
-          Your verified email will link a crew profile or set up the company
+          Your verified email will link a crew profile or create an
           administrator account.
         </CardDescription>
       </CardHeader>
       <CardContent>
         <div className="space-y-4">
           <p className="text-xs text-slate-500">
-            If an administrator already exists, they must register your email
-            before you can access the company.
+            Crew members must use the email registered by their administrator.
           </p>
 
           {status === "submitting" && (

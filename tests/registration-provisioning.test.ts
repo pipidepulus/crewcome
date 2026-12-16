@@ -4,7 +4,6 @@ import { provisionRegistration, recoverRegistration, revokeRegistration } from "
 const services = {
   getUser: vi.fn(),
   findPreRegisteredProfile: vi.fn(),
-  claimFirstAdmin: vi.fn(),
   ensureEligible: vi.fn(),
   claim: vi.fn(),
   retryAttempted: vi.fn(),
@@ -35,7 +34,6 @@ describe("initial registration provisioning", () => {
       }],
     });
     services.findPreRegisteredProfile.mockResolvedValue(null);
-    services.claimFirstAdmin.mockResolvedValue(true);
     services.ensureEligible.mockResolvedValue(undefined);
     services.claim.mockResolvedValue("new");
     services.retryAttempted.mockResolvedValue("eligible");
@@ -47,14 +45,13 @@ describe("initial registration provisioning", () => {
     services.receiptAllows.mockResolvedValue(false);
   });
 
-  it("verifies the primary email and reserves the first admin before claiming and creating its profile", async () => {
+  it("verifies the primary email before claiming and creating an admin profile", async () => {
     await expect(provisionRegistration("user_1", "company_1", services)).resolves.toBeUndefined();
     expect(services.getUser).toHaveBeenCalledWith("user_1");
     expect(services.findPreRegisteredProfile).toHaveBeenCalledWith(
       "company_1",
       "admin@example.com",
     );
-    expect(services.claimFirstAdmin).toHaveBeenCalledWith("company_1", "user_1");
     expect(services.ensureEligible).toHaveBeenCalledWith("user_1");
     expect(services.claim).toHaveBeenCalledWith("user_1");
     expect(services.createUserProfile).toHaveBeenCalledWith(
@@ -65,15 +62,13 @@ describe("initial registration provisioning", () => {
     );
     expect(services.complete).toHaveBeenCalledWith("user_1", "profile_1");
     expect(services.getUser.mock.invocationCallOrder[0]).toBeLessThan(services.ensureEligible.mock.invocationCallOrder[0]);
-    expect(services.claimFirstAdmin.mock.invocationCallOrder[0]).toBeLessThan(services.ensureEligible.mock.invocationCallOrder[0]);
     expect(services.ensureEligible.mock.invocationCallOrder[0]).toBeLessThan(services.claim.mock.invocationCallOrder[0]);
     expect(services.claim.mock.invocationCallOrder[0]).toBeLessThan(services.createUserProfile.mock.invocationCallOrder[0]);
   });
 
-  it("lets the reserved first admin retry after profile creation fails", async () => {
+  it("lets a self-registering admin retry after profile creation fails", async () => {
     const receipts = new Map<string, "eligible" | "attempted" | "completed" | "revoked">();
     const profileError = new Error("Database unavailable");
-    let reservedUserId: string | null = null;
     const retryServices = {
       ...services,
       getUser: vi.fn(async (userId: string) => ({
@@ -90,11 +85,6 @@ describe("initial registration provisioning", () => {
           verification: { status: "verified" },
         }],
       })),
-      claimFirstAdmin: vi.fn(async (_companyId: string, userId: string) => {
-        if (reservedUserId && reservedUserId !== userId) return false;
-        reservedUserId = userId;
-        return true;
-      }),
       ensureEligible: vi.fn(async (userId: string) => {
         if (!receipts.has(userId)) receipts.set(userId, "eligible");
       }),
@@ -129,14 +119,8 @@ describe("initial registration provisioning", () => {
       .rejects.toBe(profileError);
     expect(retryServices.retryAttempted).toHaveBeenCalledWith("user_1");
 
-    await expect(provisionRegistration("user_2", "company_1", retryServices))
-      .rejects.toThrow("An administrator must register your email before you can access this company.");
-    expect(reservedUserId).toBe("user_1");
-    expect(retryServices.createUserProfile).toHaveBeenCalledTimes(1);
-
     await expect(provisionRegistration("user_1", "company_1", retryServices))
       .resolves.toBeUndefined();
-    expect(retryServices.claimFirstAdmin).toHaveBeenNthCalledWith(3, "company_1", "user_1");
     expect(retryServices.createUserProfile).toHaveBeenCalledTimes(2);
     expect(retryServices.complete).toHaveBeenCalledWith("user_1", "profile_1");
   });
@@ -165,23 +149,9 @@ describe("initial registration provisioning", () => {
 
     await expect(provisionRegistration("user_1", "company_1", services)).resolves.toBeUndefined();
 
-    expect(services.claimFirstAdmin).not.toHaveBeenCalled();
     expect(services.createUserProfile).not.toHaveBeenCalled();
     expect(services.linkPreRegisteredProfile).toHaveBeenCalledWith(profile, "user_1");
     expect(services.complete).toHaveBeenCalledWith("user_1", "profile_1");
-  });
-
-  it("does not grant admin to an unregistered email after the company has an admin", async () => {
-    services.claimFirstAdmin.mockResolvedValue(false);
-
-    await expect(provisionRegistration("user_1", "company_1", services)).rejects.toThrow(
-      "An administrator must register your email before you can access this company.",
-    );
-
-    expect(services.ensureEligible).not.toHaveBeenCalled();
-    expect(services.claim).not.toHaveBeenCalled();
-    expect(services.createUserProfile).not.toHaveBeenCalled();
-    expect(services.linkPreRegisteredProfile).not.toHaveBeenCalled();
   });
 
   it("does not link a deactivated pre-registered profile", async () => {

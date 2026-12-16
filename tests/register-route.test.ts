@@ -199,13 +199,6 @@ it("registers the first verified Clerk user as admin and routes to the admin wor
     name: "Ada Admin",
     isActive: true,
   });
-  expect(mocks.companyUpdateOne).toHaveBeenCalledWith(
-    {
-      _id: companyId,
-      adminBootstrapClerkUserId: { $in: [null, "user_1"] },
-    },
-    { $set: { adminBootstrapClerkUserId: "user_1" } },
-  );
   expect(mocks.clerkGetUser.mock.invocationCallOrder[0]).toBeLessThan(
     mocks.ensureEligible.mock.invocationCallOrder[0],
   );
@@ -254,11 +247,10 @@ it.each([
   expect(mocks.claim).toHaveBeenCalledWith("user_1");
 });
 
-it("creates one demo company and grants at most one first admin during concurrent registration", async () => {
+it("creates one company and registers both verified admins concurrently", async () => {
   const companies: Array<{
     _id: { toString(): string };
     name: string;
-    adminBootstrapClerkUserId?: string;
   }> = [];
   const profiles: Array<{
     _id: { toString(): string };
@@ -322,18 +314,6 @@ it("creates one demo company and grants at most one first admin during concurren
     companies.push(company);
     return { toObject: () => company };
   });
-  mocks.companyUpdateOne.mockImplementation(async (filter, update) => {
-    const company = companies.find(
-      (candidate) => candidate._id.toString() === String(filter._id),
-    );
-    if (!company) return { matchedCount: 0 };
-    const userId = update.$set.adminBootstrapClerkUserId;
-    if (company.adminBootstrapClerkUserId && company.adminBootstrapClerkUserId !== userId) {
-      return { matchedCount: 0 };
-    }
-    company.adminBootstrapClerkUserId = userId;
-    return { matchedCount: 1 };
-  });
   mocks.profileFindOne.mockImplementation((query) => {
     const existing = profiles.find((candidate) =>
       query?.clerkUserId
@@ -390,23 +370,90 @@ it("creates one demo company and grants at most one first admin during concurren
   const statuses = responses.map((response) => response.status);
 
   expect(companies).toHaveLength(1);
-  expect([...statuses].sort()).toEqual([201, 403]);
-  expect(profiles.filter((candidate) => candidate.role === "admin")).toHaveLength(1);
+  expect([...statuses].sort()).toEqual([201, 201]);
+  expect(profiles.filter((candidate) => candidate.role === "admin")).toHaveLength(2);
   expect(mocks.companyFindOneAndUpdate).toHaveBeenCalledTimes(2);
   expect(upsertIds[0]).toBe(upsertIds[1]);
 });
 
-it("denies an unregistered email when the company already has an admin", async () => {
+it("registers another verified admin when the company already has one", async () => {
   mocks.profileExists.mockResolvedValue(true);
 
   const response = await POST(new Request("http://localhost/api/register", { method: "POST" }));
   const body = await response.json();
 
-  expect(response.status).toBe(403);
-  expect(body.error).toBe(
-    "An administrator must register your email before you can access this company.",
+  expect(response.status).toBe(201);
+  expect(body).toMatchObject({ role: "admin", companyId, redirectTo: "/admin" });
+  expect(mocks.profileCreate).toHaveBeenCalledWith(
+    expect.objectContaining({ clerkUserId: "user_1", role: "admin", companyId }),
   );
-  expect(mocks.ensureEligible).not.toHaveBeenCalled();
-  expect(mocks.claim).not.toHaveBeenCalled();
+});
+
+it("rejects unverified users when another admin exists", async () => {
+  mocks.profileExists.mockResolvedValue(true);
+  mocks.clerkGetUser.mockResolvedValue({
+    id: "user_1",
+    banned: false,
+    locked: false,
+    deprovisioned: false,
+    primaryEmailAddressId: "email_1",
+    emailAddresses: [{
+      id: "email_1",
+      emailAddress: "ADMIN@example.com",
+      verification: { status: "unverified" },
+    }],
+  });
+
+  const response = await POST(new Request("http://localhost/api/register", { method: "POST" }));
+
+  expect(response.status).toBe(403);
   expect(mocks.profileCreate).not.toHaveBeenCalled();
+});
+
+it("preserves a pre-registered supervisor role when another admin exists", async () => {
+  profile = {
+    _id: { toString: () => profileId },
+    clerkUserId: null,
+    role: "supervisor",
+    companyId,
+    email: "admin@example.com",
+    name: "Field Supervisor",
+    isActive: true,
+  };
+
+  const response = await POST(new Request("http://localhost/api/register", { method: "POST" }));
+
+  expect(response.status).toBe(201);
+  expect(await response.json()).toMatchObject({ role: "supervisor", companyId });
+  expect(mocks.profileCreate).not.toHaveBeenCalled();
+});
+
+it("returns a generic error when registration infrastructure fails", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  mocks.connectToDatabase.mockRejectedValue(new Error("Internal database details"));
+
+  try {
+    const response = await POST(new Request("http://localhost/api/register", { method: "POST" }));
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "Registration failed" });
+    expect(log).toHaveBeenCalledWith("Registration failed", { type: "Error" });
+  } finally {
+    log.mockRestore();
+  }
+});
+
+it("returns a generic error when the registered profile cannot be loaded", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  mocks.profileCreate.mockResolvedValue({ _id: { toString: () => profileId } });
+
+  try {
+    const response = await POST(new Request("http://localhost/api/register", { method: "POST" }));
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "Registration failed" });
+    expect(log).toHaveBeenCalledWith("Registration completed without a profile");
+  } finally {
+    log.mockRestore();
+  }
 });

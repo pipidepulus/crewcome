@@ -55,7 +55,6 @@ export interface RegistrationServices {
     companyId: string,
     normalizedEmail: string,
   ): Promise<PreRegisteredProfile | null>;
-  claimFirstAdmin(companyId: string, userId: string): Promise<boolean>;
   ensureEligible(userId: string): Promise<void>;
   claim(userId: string): Promise<"new" | "attempted" | "completed" | "revoked" | "missing">;
   retryAttempted(userId: string): Promise<"eligible" | "completed" | "revoked">;
@@ -141,7 +140,7 @@ async function finishRegistration(
 
 async function recoverFailedProvisioning(
   userId: string,
-  isFirstAdmin: boolean,
+  isSelfRegisteredAdmin: boolean,
   services: RegistrationServices,
 ): Promise<void> {
   const state = await services.getReceiptState(userId);
@@ -149,7 +148,7 @@ async function recoverFailedProvisioning(
     await services.removeUserProfile(userId);
     return;
   }
-  if (isFirstAdmin && state === "attempted") {
+  if (isSelfRegisteredAdmin && state === "attempted") {
     const retryState = await services.retryAttempted(userId);
     if (retryState === "revoked") {
       await services.removeUserProfile(userId);
@@ -185,7 +184,7 @@ export async function provisionRegistration(
     companyId,
     identity.email,
   );
-  const isFirstAdmin = preRegisteredProfile === null;
+  const isSelfRegisteredAdmin = preRegisteredProfile === null;
 
   if (preRegisteredProfile) {
     if (
@@ -216,10 +215,6 @@ export async function provisionRegistration(
         "This worker profile is missing its trade. Contact an administrator.",
       );
     }
-  } else if (!(await services.claimFirstAdmin(companyId, userId))) {
-    throw new RegistrationDeniedError(
-      "An administrator must register your email before you can access this company.",
-    );
   }
 
   await services.ensureEligible(userId);
@@ -239,7 +234,7 @@ export async function provisionRegistration(
     }
   } catch (cause) {
     try {
-      await recoverFailedProvisioning(userId, isFirstAdmin, services);
+      await recoverFailedProvisioning(userId, isSelfRegisteredAdmin, services);
     } catch (cleanupError) {
       throw new AggregateError([cause, cleanupError], "Registration failed and cleanup requires review");
     }
@@ -249,7 +244,7 @@ export async function provisionRegistration(
     await finishRegistration(userId, profile.id, services);
   } catch (cause) {
     try {
-      await recoverFailedProvisioning(userId, isFirstAdmin, services);
+      await recoverFailedProvisioning(userId, isSelfRegisteredAdmin, services);
     } catch (cleanupError) {
       throw new AggregateError([cause, cleanupError], "Registration failed and cleanup requires review");
     }

@@ -28,7 +28,6 @@ function setup() {
       }],
     })),
     findPreRegisteredProfile: vi.fn(async () => null),
-    claimFirstAdmin: vi.fn(async () => true),
     ensureEligible: vi.fn(async () => undefined),
     claim: vi.fn(async () => {
       if (state !== "eligible") return state;
