@@ -11,29 +11,6 @@ import {
   type MaterialResearchMaterialId,
 } from "@/lib/material-research";
 
-const providerLabels = {
-  zinc_mcp: "Zinc",
-  cintra_supply_mcp: "Cintra Supply",
-  ssg_mfg_mcp: "SSG MFG",
-  serpapi_home_depot: "Home Depot (SerpAPI)",
-  omnicost_mcp: "Omnicost (historical snapshot)",
-} as const;
-
-const statusLabels = {
-  available: "Price data available",
-  unavailable: "Unavailable",
-  "not-applicable": "Not applicable",
-  "requires-confirmation": "Needs separate confirmation",
-  pending: "Pending supplier response",
-} as const;
-
-const kindLabels = {
-  catalog_price: "Catalog price",
-  catalog_benchmark: "Market benchmark",
-  budgetary_estimate: "Budgetary estimate",
-  supplier_quote: "Supplier quote",
-} as const;
-
 export function PriceResearchWorkspace({ projectId }: { projectId: string }) {
   const [quotes, setQuotes] = useState<MaterialQuoteDto[]>([]);
   const [quote, setQuote] = useState<MaterialQuoteDto | null>(null);
@@ -354,82 +331,6 @@ export function PriceResearchWorkspace({ projectId }: { projectId: string }) {
                         No explicitly listed USD prices were found.
                       </p>
                     )}
-                  </article>
-                ))}
-              </div>
-            </section>
-          ) : null}
-
-          {quote.providerResults.length ? (
-            <section className="space-y-3">
-              <h3 className="text-lg font-semibold">
-                Historical supplier results
-              </h3>
-              <div className="grid gap-4 lg:grid-cols-2">
-                {quote.providerResults.map((provider) => (
-                  <article
-                    key={provider.source}
-                    className="rounded-md border border-slate-200 p-4"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h4 className="font-semibold">
-                        {providerLabels[provider.source]}
-                      </h4>
-                      <span className="text-sm text-slate-600">
-                        {statusLabels[provider.status]}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Checked {new Date(provider.checkedAt).toLocaleString()}
-                    </p>
-                    {provider.message ? (
-                      <p className="mt-2 text-sm text-slate-700">
-                        {provider.message}
-                      </p>
-                    ) : null}
-                    {provider.error ? (
-                      <p className="mt-2 text-sm text-red-700">
-                        {provider.error}
-                      </p>
-                    ) : null}
-                    {provider.items.length ? (
-                      <ul className="mt-3 divide-y divide-slate-100">
-                        {provider.items.map((item, index) => (
-                          <li
-                            key={`${provider.source}-${item.item}-${index}`}
-                            className="py-2 text-sm"
-                          >
-                            <div className="flex flex-wrap justify-between gap-2">
-                              <span className="font-medium">{item.item}</span>
-                              <span>
-                                {new Intl.NumberFormat("en-US", {
-                                  style: "currency",
-                                  currency: "USD",
-                                }).format(item.priceUsd)}{" "}
-                                / {item.unit}
-                              </span>
-                            </div>
-                            <div className="mt-1 flex flex-wrap justify-between gap-2 text-xs text-slate-500">
-                              <span>{kindLabels[item.kind]}</span>
-                              <time dateTime={item.observedAt}>
-                                Observed{" "}
-                                {new Date(item.observedAt).toLocaleString()}
-                              </time>
-                            </div>
-                            {item.sourceUrl ? (
-                              <a
-                                href={item.sourceUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="mt-1 inline-block text-blue-700 underline"
-                              >
-                                View source
-                              </a>
-                            ) : null}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
                   </article>
                 ))}
               </div>

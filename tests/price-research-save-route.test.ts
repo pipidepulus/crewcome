@@ -39,21 +39,22 @@ function makeQuote() {
     requestedUnit: "bags",
     status: "draft",
     isNonBinding: true,
-    aiSummary: "Zinc returned a catalog price.",
+    aiSummary: "Public material listings were researched.",
     advisoryFlags: [],
     aiModel: "gpt-6-luna",
-    providerResults: [
+    researchMaterials: [
       {
-        source: "zinc_mcp",
-        status: "available",
-        checkedAt,
-        items: [
+        materialId: "concrete-mix-80-lb-bag",
+        label: "Concrete mix, 80-lb bag",
+        requestedQuantity: 24,
+        requestedUnit: "bag",
+        status: "found",
+        findings: [
           {
-            item: "Concrete mix",
-            priceUsd: 8.99,
-            unit: "bag",
-            kind: "catalog_price",
-            observedAt: checkedAt,
+            item: "Concrete mix, 80-lb bag",
+            priceText: "$8.99 per bag",
+            sourceTitle: "Materials Supplier",
+            sourceUrl: "https://materials.example/products/concrete",
           },
         ],
       },
@@ -103,7 +104,9 @@ test("saves a draft title without accepting client-supplied prices", async () =>
   expect(response.status).toBe(200);
   expect(quote.title).toBe("Concrete mix — December research");
   expect(quote.status).toBe("saved");
-  expect(quote.providerResults[0].items[0].priceUsd).toBe(8.99);
+  expect(quote.researchMaterials[0].findings[0].priceText).toBe(
+    "$8.99 per bag",
+  );
   expect(quote.save).toHaveBeenCalledOnce();
   expect(dependencies.findMaterialQuote).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -113,7 +116,9 @@ test("saves a draft title without accepting client-supplied prices", async () =>
       status: "draft",
     }),
   );
-  expect(body.quote.providerResults[0].items[0].priceUsd).toBe(8.99);
+  expect(body.quote.researchMaterials[0].findings[0].priceText).toBe(
+    "$8.99 per bag",
+  );
 });
 
 test("rejects price edits in the save request", async () => {

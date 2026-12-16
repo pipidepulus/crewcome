@@ -121,15 +121,13 @@ calls. No supplier-specific credentials or MCP adapters are used.
   cited listing. The quantity is context only; the app does not multiply prices,
   calculate totals, add tax or shipping, compare listings, or convert units.
 - The research route creates a project-scoped `MaterialQuote` draft with
-  `researchMaterials`; new drafts leave legacy `providerResults` empty. The
-  admin reviews the report and explicitly saves it with `isNonBinding: true`.
-  Client-supplied prices are rejected.
+  `researchMaterials`. The admin reviews the report and explicitly saves it
+  with `isNonBinding: true`. Client-supplied prices are rejected.
 - The UI displays each source as a prominent clickable link and advises admins
   to verify current availability, location, and terms at the source. Searches
   are user-triggered; there is no background refresh.
-- Existing `MaterialQuote` records retain their legacy query and provider
-  fields, including historical Omnicost results, and remain readable. The
-  removed supplier adapters and Cintra RFQ routes are not used by new reports.
+- The application no longer models or displays retired integration results.
+  Existing database records are not deleted or migrated.
 
 Supplier purchasing, quote acceptance, order placement, and inventory
 management are out of scope.

@@ -327,36 +327,6 @@ export interface MaterialQuote {
   aiSummary: string;
   advisoryFlags: string[];
   aiModel: string;
-  providerResults: Array<{           // Historical provider results; new reports leave this empty
-    source:
-      | "zinc_mcp"
-      | "cintra_supply_mcp"
-      | "ssg_mfg_mcp"
-      | "serpapi_home_depot"
-      | "omnicost_mcp"; // Legacy snapshots only.
-    status:
-      | "available"
-      | "unavailable"
-      | "not-applicable"
-      | "requires-confirmation"
-      | "pending";
-    checkedAt: Date;
-    items: Array<{
-      item: string;
-      priceUsd: number;
-      unit: string;
-      kind:
-        | "catalog_price"
-        | "catalog_benchmark"
-        | "budgetary_estimate"
-        | "supplier_quote";
-      observedAt: Date;
-      sourceUrl?: string;
-    }>;
-    message?: string;
-    error?: string;
-    externalReference?: string;
-  }>;
   researchMaterials?: Array<{
     materialId: string;
     label: string;
@@ -576,8 +546,8 @@ confirmation does not record material consumption or manage inventory.
 ## MVP implementation checks
 
 New `MaterialQuote` reports preserve each requested catalog material and its
-source-linked listed price text. Legacy provider snapshots remain readable;
-new web-research reports do not write to the legacy `providerResults` field.
+source-linked listed price text. The application no longer models the retired
+integration result format. Existing database records are not deleted or migrated.
 
 Enforce and verify immutable raw punches and GPS telemetry, approval audit
 history, references, validation, and indexes on every applicable write path.

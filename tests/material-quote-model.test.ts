@@ -18,37 +18,38 @@ function makeSnapshot(overrides: Record<string, unknown> = {}) {
     requestedUnit: "bags",
     status: "draft",
     isNonBinding: true,
-    aiSummary: "Zinc returned a catalog price.",
+    aiSummary: "Public material listings were researched.",
     advisoryFlags: [],
     aiModel: "gpt-6-luna",
-    providerResults: [
-      {
-        source: "zinc_mcp",
-        status: "available",
-        checkedAt: now,
-        items: [
-          {
-            item: "Concrete mix",
-            priceUsd: 8.99,
-            unit: "bag",
-            kind: "catalog_price",
-            observedAt: now,
-          },
-        ],
-      },
-    ],
     ...overrides,
   };
 }
 
-test("validates a project-scoped provider-sourced quote snapshot", async () => {
+test("serializes only the current quote DTO shape", async () => {
   const quote = new MaterialQuote(makeSnapshot());
   quote.createdAt = now;
   quote.updatedAt = now;
 
   await expect(quote.validate()).resolves.toBeUndefined();
-  expect(MaterialQuoteDtoSchema.safeParse(serializeMaterialQuote(quote)).success).toBe(
-    true,
+  const dto = serializeMaterialQuote(quote);
+
+  expect(MaterialQuoteDtoSchema.safeParse(dto).success).toBe(true);
+  expect(Object.keys(dto).sort()).toEqual(
+    [
+      "advisoryFlags",
+      "aiModel",
+      "aiSummary",
+      "createdAt",
+      "id",
+      "isNonBinding",
+      "projectId",
+      "query",
+      "requestedQuantity",
+      "requestedUnit",
+      "status",
+      "title",
+      "updatedAt",
+    ].sort(),
   );
 });
 
@@ -63,7 +64,6 @@ test("validates a multi-material web-research draft without legacy query fields"
     aiSummary: "Public listings are shown with their sources.",
     advisoryFlags: ["Prices and availability may change."],
     aiModel: "gpt-6-luna",
-    providerResults: [],
     researchMaterials: [
       {
         materialId: "concrete-mix-80-lb-bag",
@@ -97,7 +97,6 @@ test("rejects snapshots without material scope or with partial legacy scope", as
       query: undefined,
       requestedQuantity: undefined,
       requestedUnit: undefined,
-      providerResults: [],
     }),
   );
   const partialLegacyScope = new MaterialQuote(
@@ -112,69 +111,8 @@ test("rejects snapshots without material scope or with partial legacy scope", as
   );
 });
 
-test("accepts SerpAPI and retains historical Omnicost snapshot sources", async () => {
-  const quote = new MaterialQuote(
-    makeSnapshot({
-      providerResults: [
-        {
-          source: "serpapi_home_depot",
-          status: "available",
-          checkedAt: now,
-          items: [],
-        },
-        {
-          source: "omnicost_mcp",
-          status: "available",
-          checkedAt: now,
-          items: [],
-        },
-      ],
-    }),
-  );
-
-  await expect(quote.validate()).resolves.toBeUndefined();
-});
-
-test("rejects binding snapshots and non-positive prices", async () => {
+test("rejects binding snapshots", async () => {
   const bindingQuote = new MaterialQuote(makeSnapshot({ isNonBinding: false }));
-  const zeroPriceQuote = new MaterialQuote(
-    makeSnapshot({
-      providerResults: [
-        {
-          source: "zinc_mcp",
-          status: "available",
-          checkedAt: now,
-          items: [
-            {
-              item: "Concrete mix",
-              priceUsd: 0,
-              unit: "bag",
-              kind: "catalog_price",
-              observedAt: now,
-            },
-          ],
-        },
-      ],
-    }),
-  );
 
   await expect(bindingQuote.validate()).rejects.toThrow();
-  await expect(zeroPriceQuote.validate()).rejects.toThrow();
-});
-
-test("rejects sources outside the approved provider set", async () => {
-  const quote = new MaterialQuote(
-    makeSnapshot({
-      providerResults: [
-        {
-          source: "unsupported_supplier",
-          status: "available",
-          checkedAt: now,
-          items: [],
-        },
-      ],
-    }),
-  );
-
-  await expect(quote.validate()).rejects.toThrow();
 });

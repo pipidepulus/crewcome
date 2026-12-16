@@ -30,6 +30,4 @@ test("renders a fixed checklist of 16 materials with a quantity input for each",
     expect(markup).toContain(label);
   }
   expect(markup).not.toContain("Material or product");
-  expect(markup).not.toContain("Cintra");
-  expect(markup).not.toContain("SSG");
 });

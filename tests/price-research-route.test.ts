@@ -120,7 +120,6 @@ test("researches selected catalog materials and creates a non-binding draft", as
     projectId: "project-1",
     status: "draft",
     isNonBinding: true,
-    providerResults: [],
     researchMaterials: [
       {
         materialId: "ready-mix-concrete-4000-psi",
@@ -176,7 +175,6 @@ test("researches selected catalog materials and creates a non-binding draft", as
       createdByUserId: "admin-1",
       status: "draft",
       isNonBinding: true,
-      providerResults: [],
       researchMaterials: expect.arrayContaining([
         expect.objectContaining({
           materialId: "ready-mix-concrete-4000-psi",

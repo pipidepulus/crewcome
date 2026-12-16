@@ -2,6 +2,8 @@
 
 ## Resultado
 
+> **Actualización (2026-12-15):** Este informe conserva hallazgos de la integración anterior con proveedores y ya no describe el código actual. La investigación de precios usa el catálogo predefinido y `web_search` de OpenAI; se eliminaron los adaptadores y el soporte de resultados de esas integraciones. Los registros existentes de MongoDB no se borraron ni migraron.
+
 Se corrigieron los puntos de conexión MongoDB, Clerk, fotos y resiliencia de proveedores para preparar la aplicación para desarrollo local y Vercel Serverless, preservando Render. El alta pública ya incluye Clerk `<SignUp>`, verificación del email primario y creación del perfil `admin`.
 
 La suite, el typecheck y el build pasan en una copia saneada. El lint completo todavía falla con errores preexistentes y no se probaron servicios reales ni se inició `npm run dev`.

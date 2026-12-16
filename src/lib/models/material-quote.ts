@@ -1,10 +1,4 @@
 import mongoose, { Schema, model, type Document, type Model } from "mongoose";
-import type {
-  LegacySupplierPriceKind,
-  LegacySupplierPriceResult,
-  LegacySupplierResultStatus,
-  LegacySupplierSource,
-} from "../material-quote-legacy-types";
 import {
   MATERIAL_RESEARCH_CATALOG,
   type MaterialResearchMaterial,
@@ -27,65 +21,10 @@ export interface MaterialQuoteDocument extends Document {
   aiSummary: string;
   advisoryFlags: string[];
   aiModel: string;
-  providerResults: LegacySupplierPriceResult[];
   researchMaterials?: MaterialResearchMaterial[];
   createdAt: Date;
   updatedAt: Date;
 }
-
-const supplierItemPriceSchema = new Schema(
-  {
-    item: { type: String, required: true, trim: true, maxlength: 300 },
-    priceUsd: { type: Number, required: true, min: Number.MIN_VALUE },
-    unit: { type: String, required: true, trim: true, maxlength: 80 },
-    kind: {
-      type: String,
-      required: true,
-      enum: [
-        "catalog_price",
-        "catalog_benchmark",
-        "budgetary_estimate",
-        "supplier_quote",
-      ] satisfies LegacySupplierPriceKind[],
-    },
-    observedAt: { type: Date, required: true },
-    sourceUrl: { type: String, trim: true, maxlength: 2048 },
-  },
-  { _id: false, strict: "throw" },
-);
-
-const supplierPriceResultSchema = new Schema(
-  {
-    source: {
-      type: String,
-      required: true,
-      enum: [
-        "zinc_mcp",
-        "cintra_supply_mcp",
-        "ssg_mfg_mcp",
-        "serpapi_home_depot",
-        "omnicost_mcp", // Legacy snapshots only.
-      ] satisfies LegacySupplierSource[],
-    },
-    status: {
-      type: String,
-      required: true,
-      enum: [
-        "available",
-        "unavailable",
-        "not-applicable",
-        "requires-confirmation",
-        "pending",
-      ] satisfies LegacySupplierResultStatus[],
-    },
-    checkedAt: { type: Date, required: true },
-    items: { type: [supplierItemPriceSchema], default: [] },
-    message: { type: String, trim: true, maxlength: 1000 },
-    error: { type: String, trim: true, maxlength: 1000 },
-    externalReference: { type: String, trim: true, maxlength: 200 },
-  },
-  { _id: false, strict: "throw" },
-);
 
 const researchFindingSchema = new Schema(
   {
@@ -153,16 +92,6 @@ const materialQuoteSchema = new Schema<MaterialQuoteDocument>(
       default: [],
     },
     aiModel: { type: String, required: true, trim: true, maxlength: 100 },
-    providerResults: {
-      type: [supplierPriceResultSchema],
-      required: true,
-      validate: {
-        validator(results: Array<{ source: LegacySupplierSource }>) {
-          return new Set(results.map((result) => result.source)).size === results.length;
-        },
-        message: "Each provider may appear only once in a price research snapshot.",
-      },
-    },
     researchMaterials: {
       type: [researchMaterialSchema],
       default: undefined,
@@ -202,24 +131,6 @@ export function serializeMaterialQuote(
     aiSummary: quote.aiSummary,
     advisoryFlags: [...quote.advisoryFlags],
     aiModel: quote.aiModel,
-    providerResults: quote.providerResults.map((result) => ({
-      source: result.source,
-      status: result.status,
-      checkedAt: result.checkedAt.toISOString(),
-      items: result.items.map((item) => ({
-        item: item.item,
-        priceUsd: item.priceUsd,
-        unit: item.unit,
-        kind: item.kind,
-        observedAt: item.observedAt.toISOString(),
-        ...(item.sourceUrl ? { sourceUrl: item.sourceUrl } : {}),
-      })),
-      ...(result.message ? { message: result.message } : {}),
-      ...(result.error ? { error: result.error } : {}),
-      ...(result.externalReference
-        ? { externalReference: result.externalReference }
-        : {}),
-    })),
     ...(quote.researchMaterials?.length
       ? {
           researchMaterials: quote.researchMaterials.map((material) => ({

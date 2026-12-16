@@ -121,7 +121,6 @@ export async function POST(
       aiSummary: research.draft.summary,
       advisoryFlags: research.draft.advisoryFlags,
       aiModel: research.model,
-      providerResults: [],
       researchMaterials,
     });
 
