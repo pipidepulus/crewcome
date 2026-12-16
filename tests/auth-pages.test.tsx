@@ -98,6 +98,20 @@ describe("authentication pages", () => {
     expect(markup).toContain('data-clerk-branding-hidden="true"');
   });
 
+  it("offers the manual on every page without replacing the current work", () => {
+    const markup = renderToStaticMarkup(
+      <RootLayout>
+        <main>Current page</main>
+      </RootLayout>,
+    );
+
+    expect(markup).toContain('href="/manual"');
+    expect(markup).toContain('target="_blank"');
+    expect(markup).toContain("User manual");
+    expect(markup).toContain("opens in a new tab");
+    expect(markup).toContain("Current page");
+  });
+
   it("pins and hides Clerk branding in the sign-in layout provider", () => {
     const markup = renderToStaticMarkup(
       <SignInLayout>

@@ -34,23 +34,70 @@ const guides: ManualGuide[] = [
       "Use the Admin workspace to coordinate projects, crews, costs, and reporting across the existing company.",
     steps: [
       {
-        title: "Set up the project",
+        title: "Understand account access",
         description:
-          "Confirm the jobsite address and time zone, perimeter and zones, one supervisor, assigned workers, work packages, and labor rates.",
+          "A new user with a verified primary email can register as an admin in the existing company. Admins can access all company projects and administrative data; registration does not create a separate company. A pre-registered crew member retains their assigned role.",
       },
       {
-        title: "Review submitted work",
+        title: "Add crew before they register",
         description:
-          "Check attendance and supporting location flags for the projects your company manages. Worker production reports are reviewed in the Supervisor workspace. Historical rate corrections require a reason and are audited.",
+          "Open Crew in the Admin workspace. Add the person's name, email and role; select a trade for a worker. Ask the person to sign up using the same verified email so their account can link to the crew profile. Inactive profiles cannot complete registration.",
       },
       {
-        title: "Use reports and material research",
+        title: "Create a jobsite",
         description:
-          "Review labor-cost data and planned package quantities. Actual production quantities are not available in Admin reports yet. Export reports or save non-binding, project-scoped material research.",
+          "Create a project and enter its name, code, street address, ZIP code and state. Select Locate on map to find the site and its time zone. Draw the site perimeter, select exactly one supervisor and assign the workers who will use the project. Set the applicable hourly USD labor rates and save.",
+      },
+      {
+        title: "Configure packages and maintain the project",
+        description:
+          "Open the project settings to update its details, crew, rates and work packages. For each package, enter its name, unit, planned quantity, target labor hours and activity dates; select a worker type or sub-zone when applicable. Check that the selected unit matches the work before saving.",
+      },
+      {
+        title: "Review attendance and labor costs",
+        description:
+          "Review project attendance, location flags, approved hours and cost information. Worker production reports are reviewed in the Supervisor workspace. Historical rate corrections require a reason and are audited. Rate changes apply to future shifts rather than automatically changing historical snapshots.",
+      },
+      {
+        title: "Preview and export reports",
+        description:
+          "Open Reports & exports and choose attendance summary, labor cost, or package productivity. Enter the start and end dates and optionally select projects; no project selection includes all company projects. Preview the results, then download CSV or JSON.",
+      },
+      {
+        title: "Research material prices",
+        description:
+          "Open a project's Construction Price Research page, name the report, select materials from the catalog and enter quantities. Run the search and inspect each source-linked listing before saving the snapshot. Verify the price on the linked source: the app does not independently confirm that the page displays the AI-returned amount.",
       },
     ],
     reminder:
       "Unallocated approved hours count toward labor cost, not package productivity. Do not combine unlike package units into one progress percentage. The app does not place orders or manage inventory.",
+    faqs: [
+      {
+        question: "Why are actual production quantities absent from Admin reports?",
+        answer:
+          "Actual production quantities are not available in Admin reports yet. The assigned supervisor reviews worker production submissions in the Supervisor workspace.",
+      },
+      {
+        question: "A crew member cannot complete registration. What should I check?",
+        answer:
+          "Confirm that the profile is active and that the person signed up using its same verified email. A worker profile also needs a trade. Correct the profile before the person retries registration.",
+      },
+      {
+        question: "What if the jobsite cannot be located?",
+        answer:
+          "Check the street address, ZIP code and state, then retry Locate on map. Review the resulting position and perimeter before saving; the location and time zone must describe the actual jobsite.",
+      },
+      {
+        question: "Why is a labor cost unavailable?",
+        answer:
+          "Check that the relevant project rate and package worker type are configured. Historical shifts use their recorded rate snapshots rather than an automatically updated current rate.",
+      },
+      {
+        question: "Is a material research result a supplier quote?",
+        answer:
+          "No. It is a non-binding snapshot of public US listings. Check the source, availability, location and terms yourself; the app does not calculate totals, convert units, or submit orders.",
+      },
+    ],
   },
   {
     id: "jobsite-supervisor",
@@ -60,23 +107,50 @@ const guides: ManualGuide[] = [
       "The Supervisor workspace is for field review and worker-hour allocation, not company administration.",
     steps: [
       {
-        title: "Open an assigned project",
+        title: "Open the jobsite and select the work date",
         description:
-          "Use only the project or projects where your profile is assigned as supervisor.",
+          "Open a project assigned to your supervisor profile, then select the work date in the project time zone. Use the Map tab to inspect the site and available GPS evidence before reviewing the day's submissions.",
       },
       {
         title: "Review worker attendance",
         description:
-          "Check submitted hours and location flags. Approve or adjust worker hours with a reason, then allocate approved hours to work packages.",
+          "Open Attendance. Check each worker's raw check-in and check-out, GPS flags and clock-review signals. Enter approved hours and a reason, then approve or adjust the record. Where multiple shifts are shown, enter shift amounts that add up exactly to the daily approved hours.",
+      },
+      {
+        title: "Allocate approved hours",
+        description:
+          "Open Hours Allocation for the selected date. Enter hours against the applicable work packages and enter a reason for the change. The allocation total cannot exceed approved hours. Any remainder stays unallocated and still counts toward labor cost.",
       },
       {
         title: "Review production",
         description:
-          "Check worker production reports and follow up on items needing review.",
+          "Open Production. Inspect the package, quantity, unit, location flags, notes and photo when available. Enter a validated quantity if needed and select Validate, or select Reject. Wait for the confirmation or address the displayed error.",
+      },
+      {
+        title: "Check reconciliation and audit history",
+        description:
+          "Use the daily labor reconciliation bar to compare approved, allocated and unallocated hours. Open a worker record's audit history to see prior changes and reasons. If an allocation references an unavailable package, contact an administrator before changing it.",
       },
     ],
     reminder:
       "Approved hours = allocated hours + unallocated hours. A supervisor cannot approve or allocate their own hours. Supervisor attendance punches are not available in the current workspace. Supervisors cannot manage projects or rates, prepare material quotes, or access company-wide exports.",
+    faqs: [
+      {
+        question: "Can I leave approved hours unallocated?",
+        answer:
+          "Yes. Unallocated hours remain part of the worker's approved hours and count toward labor cost, but they do not count as work-package productivity. Allocate them later when the correct package is known.",
+      },
+      {
+        question: "What should I do with a GPS or clock-review flag?",
+        answer:
+          "Treat the flag as a reason to review the submission, not as proof that the worker did or did not work. Check the recorded information and follow up before approving, adjusting or rejecting the record.",
+      },
+      {
+        question: "Why is a project or record missing?",
+        answer:
+          "Check the selected work date and project. Only projects assigned to your supervisor profile are available, and your own attendance is excluded. Ask an administrator to check the assignment if needed.",
+      },
+    ],
   },
   {
     id: "field-worker",
@@ -86,28 +160,50 @@ const guides: ManualGuide[] = [
       "Use the Field workspace for your assigned project. Location is captured only when a punch or report is submitted.",
     steps: [
       {
-        title: "Submit a punch",
+        title: "Choose your project",
         description:
-          "Use Clock In or Clock Out when starting or ending work. Check the project and shift before submitting.",
+          "Open the Field workspace and select the assigned active project. The available work packages belong to that selection. If your project is missing, ask an administrator to check your assignment and profile.",
+      },
+      {
+        title: "Clock in and clock out",
+        description:
+          "Use Clock In when starting work and Clock Out when ending it. Check the project and current shift state first. Allow location access when prompted; the device captures location when the punch is submitted, not continuously.",
       },
       {
         title: "Report completed work",
         description:
-          "Choose the work package and enter the completed quantity in that package's unit. Add an optional compressed photo no larger than 1 MiB.",
+          "Choose a work package and enter a non-negative completed quantity in the unit shown. Add notes and a photo if useful, then submit. Photos are compressed on the device and must be no larger than 1 MiB.",
       },
       {
         title: "Review any AI draft",
         description:
-          "Quick-Fill can suggest a production report from your note. Edit and confirm the draft yourself before submitting it.",
+          "Quick-Fill requires an internet connection. Enter a note to request a draft, check the suggested package and quantity, and edit them before submitting. If no quantity is found, enter it manually. Quick-Fill does not submit the report for you.",
       },
       {
         title: "Confirm synchronization",
         description:
-          "Pending submissions retry after connectivity returns. Check the sync status before leaving the page or clearing site data.",
+          "Check the pending count and sync status. Pending submissions retry after connectivity returns; if a sync fails, the local item remains pending. Restore connectivity, review any error and confirm synchronization before leaving. Until it is confirmed, do not clear browser data.",
       },
     ],
     reminder:
       "Browser storage can evict pending submissions. Keep another record of important work until sync is confirmed; the local queue is not a permanent backup. Your assigned supervisor reviews worker submissions.",
+    faqs: [
+      {
+        question: "Can I submit while offline?",
+        answer:
+          "Punches and production reports can be kept in the browser's local queue and retried after connectivity returns. Location capture and browser storage must still work. Check the pending count and resolve sync errors before considering the submission complete.",
+      },
+      {
+        question: "Does Quick-Fill submit my report?",
+        answer:
+          "No. Quick-Fill prepares a draft when online. Review the package, quantity and unit, make any corrections, and submit the report yourself.",
+      },
+      {
+        question: "What if my location is inaccurate or outside the site?",
+        answer:
+          "Both conditions can be flagged for supervisor review; they do not by themselves block a submission. If location capture fails entirely, check device and browser permissions and try again.",
+      },
+    ],
   },
   {
     id: "warehouse-demo",
@@ -119,7 +215,7 @@ const guides: ManualGuide[] = [
       {
         title: "Open the sample site",
         description:
-          "View the 40,000 SF Distribution Warehouse map, synthetic site perimeter, and sample work-package zones.",
+          "Open the warehouse demo from the landing page or the link in this guide. View the 40,000 SF Distribution Warehouse map, synthetic site perimeter, and sample work-package zones.",
       },
       {
         title: "Inspect location examples",
@@ -168,7 +264,7 @@ const guides: ManualGuide[] = [
       {
         title: "Check review and sync status",
         description:
-          "A location flag does not block a submission. If offline, restore connectivity and confirm that queued work has synchronized.",
+          "A location flag does not block a submission. If offline, restore connectivity, check the pending count and confirm that queued work has synchronized. Do not clear browser data while submissions remain pending.",
       },
     ],
     reminder:
@@ -188,6 +284,16 @@ const guides: ManualGuide[] = [
         question: "Who reviews a worker's location flags?",
         answer:
           "The assigned supervisor reviews worker submissions. Supervisor self-attendance capture is not available in the current workspace.",
+      },
+      {
+        question: "What if the browser cannot capture my location?",
+        answer:
+          "Allow location access in the browser and device settings, check that location services are enabled, and retry on a secure connection. A failed location capture can prevent submitting a punch or report.",
+      },
+      {
+        question: "What if a submission is still pending?",
+        answer:
+          "Reconnect to the internet, check the displayed sync error and retry as needed. Keep the browser's site data and another record of important work until sync is confirmed; local browser storage is not a permanent backup.",
       },
     ],
   },

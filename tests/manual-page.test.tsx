@@ -48,4 +48,18 @@ describe("public user manual", () => {
     expect(markup).toContain("synthetic");
     expect(markup).toContain("does not place orders or manage inventory");
   });
+
+  it("provides actionable instructions for each role and common failures", async () => {
+    const markup = renderToStaticMarkup(await ManualPage());
+
+    expect(markup).toContain("same verified email");
+    expect(markup).toContain("Locate on map");
+    expect(markup).toContain("CSV or JSON");
+    expect(markup).toContain("Verify the price on the linked source");
+    expect(markup).toContain("select the work date");
+    expect(markup).toContain("enter a reason");
+    expect(markup).toContain("Clock In");
+    expect(markup).toContain("Quick-Fill requires an internet connection");
+    expect(markup).toContain("do not clear browser data");
+  });
 });

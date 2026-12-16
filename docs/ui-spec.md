@@ -129,9 +129,11 @@ confirmed. Warn that browser storage may evict pending data. See
 
 ## 4. In-App User Manual (`/manual`)
 **Target Viewport**: Responsive Desktop & Mobile.
-**Access**: All authenticated roles (`admin`, `supervisor`, `worker`).
+**Access**: Public, including all authenticated roles (`admin`, `supervisor`,
+`worker`). A shared User manual link is available on every page and opens the
+manual in a new tab so the current page remains available.
 - Role-tabbed interactive guide: **Office Admin Guide**, **Jobsite Supervisor Guide**, **Field Worker Guide**, **Warehouse Demo Walkthrough**, and **GPS & Troubleshooting FAQ**.
-- Select the signed-in user's role guide by default while keeping every guide
-  available to authenticated users. Describe only currently implemented
-  workflows; call out role boundaries, on-demand GPS review, synthetic demo
-  data, and the browser-storage eviction risk for pending field submissions.
+- Open the warehouse demo guide by default and keep every guide publicly
+  available. Give actionable steps for currently implemented workflows; call
+  out role boundaries, on-demand GPS review, synthetic demo data, and the
+  browser-storage eviction risk for pending field submissions.
