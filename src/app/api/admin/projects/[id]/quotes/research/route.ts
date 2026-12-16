@@ -3,47 +3,51 @@ import { projectAccessRepository } from "@/lib/project-access-repository";
 import { requireProjectAccess } from "@/lib/project-auth";
 import connectToDatabase from "@/lib/connect-mongodb";
 import { MaterialQuote, serializeMaterialQuote } from "@/lib/models/material-quote";
+import { MATERIAL_RESEARCH_CATALOG } from "@/lib/material-research";
 import { priceResearchApiError } from "@/lib/price-research-api";
-import {
-  cintraSupplySearch,
-  serpapiHomeDepotSearch,
-  SsgPartSpecSchema,
-  ssgMfgSearch,
-  type SupplierPriceResult,
-  zincMcpSearch,
-} from "@/integrations/us-suppliers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
 const ResearchRequestSchema = z
   .object({
     title: z.string().trim().min(1).max(120),
-    query: z.string().trim().min(1).max(200),
-    requestedQuantity: z.number().finite().positive(),
-    requestedUnit: z.string().trim().min(1).max(40),
-    ssgPartSpec: SsgPartSpecSchema.optional(),
+    materials: z
+      .array(
+        z
+          .object({
+            materialId: z.string().trim().min(1),
+            quantity: z.number().finite().positive(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(MATERIAL_RESEARCH_CATALOG.length),
   })
-  .strict();
-
-function settleSupplierResult(
-  result: PromiseSettledResult<SupplierPriceResult>,
-  source: SupplierPriceResult["source"],
-): SupplierPriceResult {
-  if (result.status === "fulfilled") {
-    return result.value;
-  }
-
-  return {
-    source,
-    status: "unavailable",
-    checkedAt: new Date(),
-    items: [],
-    error:
-      result.reason instanceof Error
-        ? result.reason.message
-        : "Supplier request failed.",
-  };
-}
+  .strict()
+  .superRefine((request, context) => {
+    const seenMaterialIds = new Set<string>();
+    for (const [index, selected] of request.materials.entries()) {
+      if (
+        !MATERIAL_RESEARCH_CATALOG.some(
+          (material) => material.id === selected.materialId,
+        )
+      ) {
+        context.addIssue({
+          code: "custom",
+          message: "Select a material from the predefined catalog.",
+          path: ["materials", index, "materialId"],
+        });
+      }
+      if (seenMaterialIds.has(selected.materialId)) {
+        context.addIssue({
+          code: "custom",
+          message: "Each material may be selected only once.",
+          path: ["materials", index, "materialId"],
+        });
+      }
+      seenMaterialIds.add(selected.materialId);
+    }
+  });
 
 export async function POST(
   request: Request,
@@ -65,34 +69,46 @@ export async function POST(
       );
     }
 
+    const selectedMaterials = input.materials.map((selected) => {
+      const catalogMaterial = MATERIAL_RESEARCH_CATALOG.find(
+        (material) => material.id === selected.materialId,
+      );
+      if (!catalogMaterial) {
+        throw new Error("A selected material is not in the predefined catalog.");
+      }
+      return {
+        materialId: catalogMaterial.id,
+        label: catalogMaterial.label,
+        quantity: selected.quantity,
+        unit: catalogMaterial.unit,
+      };
+    });
+
     await connectToDatabase();
-    const [zinc, cintra, ssg, serpapi] = await Promise.allSettled([
-      zincMcpSearch({ query: input.query }),
-      cintraSupplySearch(),
-      ssgMfgSearch({
-        query: input.query,
-        ...(input.ssgPartSpec ? { partSpec: input.ssgPartSpec } : {}),
-      }),
-      serpapiHomeDepotSearch({ query: input.query }),
-    ]);
-    const providerResults = [
-      settleSupplierResult(zinc, "zinc_mcp"),
-      settleSupplierResult(cintra, "cintra_supply_mcp"),
-      settleSupplierResult(ssg, "ssg_mfg_mcp"),
-      settleSupplierResult(serpapi, "serpapi_home_depot"),
-    ];
-    const summary = await materialQuoteAgent().generateSummary({
-      query: input.query,
-      sources: providerResults.map((provider) => ({
-        source: provider.source,
-        status: provider.status,
-        message: provider.message,
-        items: provider.items.map(({ item, unit, kind }) => ({
-          item,
-          unit,
-          kind,
-        })),
-      })),
+    const research = await materialQuoteAgent().generateResearch({
+      materials: selectedMaterials,
+    });
+    const generatedMaterials = new Map(
+      research.draft.materials.map((material) => [
+        material.materialId,
+        material,
+      ]),
+    );
+    const researchMaterials = selectedMaterials.map((material) => {
+      const generated = generatedMaterials.get(material.materialId);
+      if (!generated) {
+        throw new Error(
+          `Price research did not return a result for ${material.materialId}.`,
+        );
+      }
+      return {
+        materialId: material.materialId,
+        label: material.label,
+        requestedQuantity: material.quantity,
+        requestedUnit: material.unit,
+        status: generated.findings.length > 0 ? "found" as const : "no-results" as const,
+        findings: generated.findings,
+      };
     });
 
     const quote = await MaterialQuote.create({
@@ -100,15 +116,13 @@ export async function POST(
       projectId: access.projectId,
       createdByUserId: access.userId,
       title: input.title,
-      query: input.query,
-      requestedQuantity: input.requestedQuantity,
-      requestedUnit: input.requestedUnit,
       status: "draft",
       isNonBinding: true,
-      aiSummary: summary.draft.summary,
-      advisoryFlags: summary.draft.advisoryFlags,
-      aiModel: summary.model,
-      providerResults,
+      aiSummary: research.draft.summary,
+      advisoryFlags: research.draft.advisoryFlags,
+      aiModel: research.model,
+      providerResults: [],
+      researchMaterials,
     });
 
     return NextResponse.json(

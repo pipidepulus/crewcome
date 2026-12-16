@@ -19,7 +19,7 @@ An authenticated Clerk user with a verified primary email receives an `admin` ro
 | Database & Spatial | MongoDB Atlas (Mongoose, GeoJSON fields, ACID transactions; no `2dsphere` indexes are currently defined) |
 | Maps & Geofencing | MapLibre GL JS + OpenFreeMap + GeoJSON + Turf.js |
 | AI & Models | OpenAI Responses API directly (`gpt-6-luna`, configured by `AI_MODEL`) |
-| US Material Price Research | SerpAPI Home Depot, Zinc, Cintra Supply, and SSG MFG; internal non-binding snapshots |
+| US Material Price Research | OpenAI Responses API web search over a predefined material catalog; internal non-binding snapshots |
 | UI & Charts | Tailwind CSS, shadcn/ui, TanStack Table, Recharts |
 | Testing & Evals | Vitest, Playwright, Promptfoo |
 
@@ -35,7 +35,6 @@ your untracked `.env.local`:
 | `MONGODB_URI` | Required for registration and database-backed features |
 | `OPENAI_API_KEY` | Required for AI-assisted workflows, including price research |
 | `AI_MODEL` | Optional; defaults to `gpt-6-luna` |
-| `SERPAPI_API_KEY` | Optional; Home Depot reports unavailable without it, while other providers continue |
 | `MONGODB_JOURNAL_URI` | Optional; no active application route uses the separate membership-journal connector |
 
 Run the app with `npm run dev`, then open `http://localhost:3000/demo` to view

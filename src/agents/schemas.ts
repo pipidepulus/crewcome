@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  MaterialResearchMaterialIdSchema,
+  MaterialWebSearchFindingSchema,
+} from "../lib/material-research";
 
 /**
  * Zod schemas for OpenAI Responses API workflow agent outputs.
@@ -70,6 +74,39 @@ export const MaterialPriceResearchSummarySchema = z
 export type MaterialPriceResearchSummary = z.infer<
   typeof MaterialPriceResearchSummarySchema
 >;
+
+export const MaterialWebResearchDraftSchema =
+  MaterialPriceResearchSummarySchema.extend({
+    materials: z
+      .array(
+        z
+          .object({
+            materialId: MaterialResearchMaterialIdSchema,
+            findings: z.array(MaterialWebSearchFindingSchema).max(3),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(16),
+  }).strict();
+
+export type MaterialWebResearchDraft = z.infer<
+  typeof MaterialWebResearchDraftSchema
+>;
+
+export type MaterialWebResearchResult = Omit<
+  MaterialWebResearchDraft,
+  "materials"
+> & {
+  materials: Array<{
+    materialId: MaterialWebResearchDraft["materials"][number]["materialId"];
+    findings: Array<
+      MaterialWebResearchDraft["materials"][number]["findings"][number] & {
+        sourceTitle: string;
+      }
+    >;
+  }>;
+};
 
 export const AttendanceAuditResultSchema = z.object({
   projectId: z.string().min(1),

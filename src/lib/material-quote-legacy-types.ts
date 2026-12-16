@@ -1,37 +1,37 @@
-export type SupplierSource =
+export type LegacySupplierSource =
   | "zinc_mcp"
   | "cintra_supply_mcp"
   | "ssg_mfg_mcp"
   | "serpapi_home_depot"
-  | "omnicost_mcp"; // Legacy source retained for historical snapshots.
+  | "omnicost_mcp";
 
-export type SupplierResultStatus =
+export type LegacySupplierResultStatus =
   | "available"
   | "unavailable"
   | "not-applicable"
   | "requires-confirmation"
   | "pending";
 
-export type SupplierPriceKind =
+export type LegacySupplierPriceKind =
   | "catalog_price"
   | "catalog_benchmark"
   | "budgetary_estimate"
   | "supplier_quote";
 
-export interface SupplierItemPrice {
+export interface LegacySupplierItemPrice {
   item: string;
   priceUsd: number;
   unit: string;
-  kind: SupplierPriceKind;
+  kind: LegacySupplierPriceKind;
   observedAt: Date;
   sourceUrl?: string;
 }
 
-export interface SupplierPriceResult {
-  source: SupplierSource;
-  status: SupplierResultStatus;
+export interface LegacySupplierPriceResult {
+  source: LegacySupplierSource;
+  status: LegacySupplierResultStatus;
   checkedAt: Date;
-  items: SupplierItemPrice[];
+  items: LegacySupplierItemPrice[];
   message?: string;
   error?: string;
   externalReference?: string;

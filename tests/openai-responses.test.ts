@@ -51,8 +51,113 @@ test("openAIResponsesClient sends the configured model to the direct Responses A
       model: "gpt-6-luna",
       input,
     });
+    expect(JSON.parse(String(options?.body))).not.toHaveProperty("tools");
+    expect(JSON.parse(String(options?.body))).not.toHaveProperty("tool_choice");
+    expect(JSON.parse(String(options?.body))).not.toHaveProperty("include");
     expect(options?.signal).toBeInstanceOf(AbortSignal);
     expect(response.model).toBe("gpt-6-luna");
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalKey === undefined) {
+      delete process.env.OPENAI_API_KEY;
+    } else {
+      process.env.OPENAI_API_KEY = originalKey;
+    }
+  }
+});
+
+test("openAIResponsesClient sends required web search and preserves citation sources", async () => {
+  const originalKey = process.env.OPENAI_API_KEY;
+  const originalFetch = globalThis.fetch;
+  const sources = [
+    {
+      title: "Materials Supplier",
+      url: "https://materials.example/products/concrete",
+    },
+  ];
+  const fetchMock = vi.fn<typeof fetch>(async () =>
+    new Response(
+      JSON.stringify({
+        model: "gpt-6-luna",
+        output: [
+          {
+            type: "web_search_call",
+            status: "completed",
+            action: { type: "search", sources },
+          },
+          {
+            type: "message",
+            role: "assistant",
+            content: [
+              {
+                type: "output_text",
+                text: "{}",
+                annotations: [
+                  {
+                    type: "url_citation",
+                    title: sources[0].title,
+                    url: sources[0].url,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+        usage: { input_tokens: 3, output_tokens: 2 },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    ),
+  );
+
+  process.env.OPENAI_API_KEY = "test-openai-key";
+  globalThis.fetch = fetchMock;
+
+  try {
+    const client = openAIResponsesClient();
+    const response = await client.generate({
+      model: "gpt-6-luna",
+      input: [
+        {
+          role: "user",
+          content: [{ type: "input_text", text: "Research material prices" }],
+        },
+      ],
+      tools: [
+        {
+          type: "web_search",
+          search_context_size: "medium",
+          user_location: { type: "approximate", country: "US" },
+        },
+      ],
+      toolChoice: "required",
+      include: ["web_search_call.action.sources"],
+      maxToolCalls: 16,
+    });
+    const [, options] = fetchMock.mock.calls[0] ?? [];
+    const requestBody = JSON.parse(String(options?.body));
+
+    expect(requestBody).toMatchObject({
+      tools: [
+        {
+          type: "web_search",
+          search_context_size: "medium",
+          user_location: { type: "approximate", country: "US" },
+        },
+      ],
+      tool_choice: "required",
+      include: ["web_search_call.action.sources"],
+      max_tool_calls: 16,
+    });
+    expect(response.webSearchUsed).toBe(true);
+    expect(response.webSearchSources).toEqual(sources);
+    expect(response.output).toHaveLength(1);
+    expect(response.output[0]?.content[0]?.annotations).toEqual([
+      {
+        type: "url_citation",
+        title: sources[0].title,
+        url: sources[0].url,
+      },
+    ]);
   } finally {
     globalThis.fetch = originalFetch;
     if (originalKey === undefined) {

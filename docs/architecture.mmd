@@ -10,7 +10,6 @@ flowchart TB
         API["Route Handlers: /api (registration/Admin), /api/v1 (production reports)"]
         GEO["Geo Service (Turf.js)"]
         AGT["AI Orchestrator (Responses API)"]
-        US["US Supplier Adapters"]
     end
 
     %% Production-report routes are implemented under /api/v1; attendance and offline Field flows remain planned.
@@ -18,8 +17,7 @@ flowchart TB
     subgraph Cloud["Managed Services"]
         CLK["Clerk (Identity)"]
         MDB["MongoDB Atlas (GeoJSON fields, ACID Tx, MaterialQuotes)"]
-        OPENAI["OpenAI Responses API (gpt-6-luna)"]
-        EXT["US Price Research Providers<br/>(SerpAPI Home Depot, Zinc MCP, Cintra Supply MCP, SSG MFG MCP)"]
+        OPENAI["OpenAI Responses API (gpt-6-luna + web_search)"]
     end
 
     ADM --> PX
@@ -32,5 +30,3 @@ flowchart TB
     API --> MDB
     API --> AGT
     AGT --> OPENAI
-    AGT --> US
-    US --> EXT

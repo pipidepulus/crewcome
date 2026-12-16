@@ -1,11 +1,16 @@
 import mongoose, { Schema, model, type Document, type Model } from "mongoose";
 import type {
-  SupplierPriceKind,
-  SupplierPriceResult,
-  SupplierResultStatus,
-  SupplierSource,
-} from "../../integrations/us-suppliers/types";
+  LegacySupplierPriceKind,
+  LegacySupplierPriceResult,
+  LegacySupplierResultStatus,
+  LegacySupplierSource,
+} from "../material-quote-legacy-types";
+import {
+  MATERIAL_RESEARCH_CATALOG,
+  type MaterialResearchMaterial,
+} from "../material-research";
 import type { MaterialQuoteDto } from "../material-quote-dto";
+import { getMaterialQuoteScopeIssue } from "../material-quote-scope";
 
 export type MaterialQuoteStatus = "draft" | "saved";
 
@@ -14,15 +19,16 @@ export interface MaterialQuoteDocument extends Document {
   projectId: string;
   createdByUserId: string;
   title: string;
-  query: string;
-  requestedQuantity: number;
-  requestedUnit: string;
+  query?: string;
+  requestedQuantity?: number;
+  requestedUnit?: string;
   status: MaterialQuoteStatus;
   isNonBinding: true;
   aiSummary: string;
   advisoryFlags: string[];
   aiModel: string;
-  providerResults: SupplierPriceResult[];
+  providerResults: LegacySupplierPriceResult[];
+  researchMaterials?: MaterialResearchMaterial[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -40,7 +46,7 @@ const supplierItemPriceSchema = new Schema(
         "catalog_benchmark",
         "budgetary_estimate",
         "supplier_quote",
-      ] satisfies SupplierPriceKind[],
+      ] satisfies LegacySupplierPriceKind[],
     },
     observedAt: { type: Date, required: true },
     sourceUrl: { type: String, trim: true, maxlength: 2048 },
@@ -59,7 +65,7 @@ const supplierPriceResultSchema = new Schema(
         "ssg_mfg_mcp",
         "serpapi_home_depot",
         "omnicost_mcp", // Legacy snapshots only.
-      ] satisfies SupplierSource[],
+      ] satisfies LegacySupplierSource[],
     },
     status: {
       type: String,
@@ -70,7 +76,7 @@ const supplierPriceResultSchema = new Schema(
         "not-applicable",
         "requires-confirmation",
         "pending",
-      ] satisfies SupplierResultStatus[],
+      ] satisfies LegacySupplierResultStatus[],
     },
     checkedAt: { type: Date, required: true },
     items: { type: [supplierItemPriceSchema], default: [] },
@@ -81,15 +87,51 @@ const supplierPriceResultSchema = new Schema(
   { _id: false, strict: "throw" },
 );
 
+const researchFindingSchema = new Schema(
+  {
+    item: { type: String, required: true, trim: true, maxlength: 300 },
+    priceText: { type: String, required: true, trim: true, maxlength: 200 },
+    sourceTitle: { type: String, required: true, trim: true, maxlength: 300 },
+    sourceUrl: {
+      type: String,
+      required: true,
+      trim: true,
+      maxlength: 2048,
+      match: /^https?:\/\//i,
+    },
+  },
+  { _id: false, strict: "throw" },
+);
+
+const researchMaterialSchema = new Schema(
+  {
+    materialId: {
+      type: String,
+      required: true,
+      enum: MATERIAL_RESEARCH_CATALOG.map((material) => material.id),
+    },
+    label: { type: String, required: true, trim: true, maxlength: 200 },
+    requestedQuantity: {
+      type: Number,
+      required: true,
+      min: Number.MIN_VALUE,
+    },
+    requestedUnit: { type: String, required: true, trim: true, maxlength: 40 },
+    status: { type: String, required: true, enum: ["found", "no-results"] },
+    findings: { type: [researchFindingSchema], required: true, default: [] },
+  },
+  { _id: false, strict: "throw" },
+);
+
 const materialQuoteSchema = new Schema<MaterialQuoteDocument>(
   {
     companyId: { type: String, required: true, index: true },
     projectId: { type: String, required: true, index: true },
     createdByUserId: { type: String, required: true },
     title: { type: String, required: true, trim: true, maxlength: 120 },
-    query: { type: String, required: true, trim: true, maxlength: 200 },
-    requestedQuantity: { type: Number, required: true, min: Number.MIN_VALUE },
-    requestedUnit: { type: String, required: true, trim: true, maxlength: 40 },
+    query: { type: String, trim: true, maxlength: 200 },
+    requestedQuantity: { type: Number, min: Number.MIN_VALUE },
+    requestedUnit: { type: String, trim: true, maxlength: 40 },
     status: {
       type: String,
       required: true,
@@ -115,11 +157,15 @@ const materialQuoteSchema = new Schema<MaterialQuoteDocument>(
       type: [supplierPriceResultSchema],
       required: true,
       validate: {
-        validator(results: Array<{ source: SupplierSource }>) {
+        validator(results: Array<{ source: LegacySupplierSource }>) {
           return new Set(results.map((result) => result.source)).size === results.length;
         },
         message: "Each provider may appear only once in a price research snapshot.",
       },
+    },
+    researchMaterials: {
+      type: [researchMaterialSchema],
+      default: undefined,
     },
   },
   { timestamps: true, strict: "throw" },
@@ -127,6 +173,12 @@ const materialQuoteSchema = new Schema<MaterialQuoteDocument>(
 
 materialQuoteSchema.index({ companyId: 1, projectId: 1, createdAt: -1 });
 materialQuoteSchema.index({ companyId: 1, projectId: 1, status: 1 });
+materialQuoteSchema.pre("validate", function () {
+  const scopeIssue = getMaterialQuoteScopeIssue(this);
+  if (scopeIssue) {
+    this.invalidate(scopeIssue.path, scopeIssue.message);
+  }
+});
 
 export const MaterialQuote: Model<MaterialQuoteDocument> =
   (mongoose.models as Record<string, Model<MaterialQuoteDocument>>)[
@@ -140,9 +192,11 @@ export function serializeMaterialQuote(
     id: quote._id.toString(),
     projectId: quote.projectId,
     title: quote.title,
-    query: quote.query,
-    requestedQuantity: quote.requestedQuantity,
-    requestedUnit: quote.requestedUnit,
+    ...(quote.query ? { query: quote.query } : {}),
+    ...(quote.requestedQuantity !== undefined
+      ? { requestedQuantity: quote.requestedQuantity }
+      : {}),
+    ...(quote.requestedUnit ? { requestedUnit: quote.requestedUnit } : {}),
     status: quote.status,
     isNonBinding: true,
     aiSummary: quote.aiSummary,
@@ -166,6 +220,23 @@ export function serializeMaterialQuote(
         ? { externalReference: result.externalReference }
         : {}),
     })),
+    ...(quote.researchMaterials?.length
+      ? {
+          researchMaterials: quote.researchMaterials.map((material) => ({
+            materialId: material.materialId,
+            label: material.label,
+            requestedQuantity: material.requestedQuantity,
+            requestedUnit: material.requestedUnit,
+            status: material.status,
+            findings: material.findings.map((finding) => ({
+              item: finding.item,
+              priceText: finding.priceText,
+              sourceTitle: finding.sourceTitle,
+              sourceUrl: finding.sourceUrl,
+            })),
+          })),
+        }
+      : {}),
     createdAt: quote.createdAt.toISOString(),
     updatedAt: quote.updatedAt.toISOString(),
   };

@@ -1,4 +1,4 @@
-# AI Agents (Responses API) & US Price Research
+# AI Agents (Responses API) & Material Price Research
 
 ## Code-First Agent Architecture
 
@@ -24,7 +24,7 @@ OpenAI self-serve fine-tuning, Agent Builder, and reusable platform prompts (`/v
    - Input contract: `projectId`, `workDate`, and numeric totals for approved, allocated, and unallocated hours. It does not accept attendance, allocation, or production record arrays; package allocations are embedded in the daily `AttendanceRecord`.
    - Output: `AttendanceAuditResult` with reconciliation totals, `reconciled`, `discrepancyHours`, free-form advisory flags, and `requiresHumanReview`. It never auto-approves records. The agent is defined but no current user-facing workflow invokes it.
 3. **US Material Price Research Agent (`materialQuoteAgent` — Admin Only)**:
-   - Summarizes the status and item descriptions returned by the provider adapters. Numeric prices are excluded from both the model input and output; the server stores provider-sourced USD prices unchanged in the `MaterialQuote` snapshot.
+   - Uses the Responses API `web_search` tool to research the admin-selected materials from the predefined catalog. It returns only explicitly listed USD prices with source URLs returned by web search; it does not estimate prices, calculate totals, or convert units.
 
 ## Material quantity and quote calculations
 
@@ -36,10 +36,11 @@ rational precision when passed to line calculations. The calculators do not
 build quotes or contact suppliers. The remaining items below
 are specifications for future functions.
 The active MVP price-research workspace does not use these takeoff
-calculations. Admins enter a quantity and unit for context; the report lists
-provider unit prices and does not calculate extended prices or totals.
-The agent identifies the requested materials, dimensions, and
-units from the admin's input; it must not rely on model-generated arithmetic.
+calculations. Admins select catalog materials and enter a quantity in each
+material's fixed unit; the report lists source-displayed prices and does not
+calculate extended prices or totals. Material labels and units come from the
+application catalog; the model must not change them or rely on model-generated
+arithmetic.
 The application validates inputs and executes the calculations. The admin
 reviews the inputs, quantities, units, sources, and resulting draft before
 confirming a quote.
@@ -101,56 +102,40 @@ confirming a quote.
 These examples verify arithmetic and unit handling, not structural design or
 the suitability of a material for a particular project.
 
-## US Construction Price Research (`src/integrations/us-suppliers/`)
+## US Construction Price Research
 
-The admin-only, project-scoped workspace queries providers on demand and stores
-the results in an internal, non-binding `MaterialQuote` draft. After review,
-the admin explicitly saves the report. The app does not store a standalone
-supplier catalog. A saved research report is not a supplier-issued quote.
+The admin-only, project-scoped workspace uses a fixed 16-item catalog in
+`src/lib/material-research.ts`. Admins select one or more items and enter a
+quantity in the catalog unit. The app sends one Responses API request with
+`web_search` required, a US search location, and a limit of 16 web-search tool
+calls. No supplier-specific credentials or MCP adapters are used.
 
-| Provider | Allowed use | Requirements and limits |
-|---|---|---|
-| [SerpAPI Home Depot](https://serpapi.com/home-depot-search-api) | Read-only `engine=home_depot` product search | Uses server-side `SERPAPI_API_KEY` and `country=us`; no delivery ZIP is passed by this MVP. No order or inventory actions. |
-| [Zinc MCP](https://mcp.zinc.com/mcp) | Read-only `search-products` | Product price search; no order tools |
-| [Cintra Supply MCP](https://www.cintrasupply.com/agents) | Separate `submit_rfq` and `get_quote` actions | A submitted RFQ sends BOM and contact details to its quote desk. Normal research never submits one; submission requires separate explicit admin confirmation. Quote acceptance and ordering are not available. |
-| [SSG MFG MCP](https://ssgmfg.com/developers) | `estimate_part` for custom manufacturing | Estimates are budgetary and require a complete custom-part specification. Without one, return not applicable without calling the provider. |
-
-MCP adapters allowlist only the tools needed for their flows; SerpAPI uses only
-its Home Depot product-search endpoint. Provider results remain authoritative:
-source, status, USD price and unit, price kind, and observation time are
-preserved; unavailable and not-applicable providers are shown explicitly.
-Previously saved `MaterialQuote` snapshots may contain `omnicost_mcp`; that
-source remains readable and displayable only, and no new Omnicost requests are
-made. Provider terms,
-availability, and quotas can change and must be checked before live use.
 
 ### Price integrity and saved reports
 
-- The application obtains numeric prices directly from providers. The AI input
-  excludes price values, and its strict output schema allows only a summary and
-  advisory flags. It cannot create, calculate, or change prices. Validation
-  rejects marked amounts, explicit price-context claims, relative price
-  comparisons, and unmarked per-unit amounts (such as `42 per bag`) in both
-  the summary and advisory flags before a result is returned.
-- The workspace displays provider unit prices and the admin-entered quantity
-  and unit for context. It does not calculate extended prices or quote totals.
-- The research route creates a project-scoped draft. After review, the admin's
-  Save action marks the `MaterialQuote` snapshot as saved with
-  `isNonBinding: true`. Client-supplied prices are rejected; provider results
-  are not overwritten by AI output.
-- Provider searches are user-triggered. There is no background refresh,
-  provider usage dashboard, or in-app quota enforcement in this MVP.
+- Each result must contain an explicit USD amount and a URL present in the
+  Responses API web-search sources. The agent validates the requested material
+  coverage, rejects non-USD or unsourced findings, and uses the returned source
+  title rather than a model-authored title.
+- Listed prices are stored as text exactly as reported by the model from the
+  cited listing. The quantity is context only; the app does not multiply prices,
+  calculate totals, add tax or shipping, compare listings, or convert units.
+- The research route creates a project-scoped `MaterialQuote` draft with
+  `researchMaterials`; new drafts leave legacy `providerResults` empty. The
+  admin reviews the report and explicitly saves it with `isNonBinding: true`.
+  Client-supplied prices are rejected.
+- The UI displays each source as a prominent clickable link and advises admins
+  to verify current availability, location, and terms at the source. Searches
+  are user-triggered; there is no background refresh.
+- Existing `MaterialQuote` records retain their legacy query and provider
+  fields, including historical Omnicost results, and remain readable. The
+  removed supplier adapters and Cintra RFQ routes are not used by new reports.
 
 Supplier purchasing, quote acceptance, order placement, and inventory
-management are out of scope. Cintra RFQ submission is the only write-style
-provider action and remains a separate, explicitly confirmed workflow.
+management are out of scope.
 
 ### Documentation sources
 
-SerpAPI's [Home Depot API documentation](https://serpapi.com/home-depot-search-api),
-Cintra's [agent documentation](https://www.cintrasupply.com/agents) and
-[OpenAPI description](https://www.cintrasupply.com/openapi.json), and SSG's
-[developer documentation](https://ssgmfg.com/developers) and
-[OpenAPI description](https://ssgmfg.com/openapi.json) were checked for
-available tools and authentication behavior. These provider contracts may
-change; verify them again before enabling a live integration.
+The [OpenAI web search guide](https://developers.openai.com/api/docs/guides/tools-web-search?api-mode=responses)
+documents the Responses API `web_search` tool, source metadata, citations, and
+the `tool_choice` behavior used by this workflow.

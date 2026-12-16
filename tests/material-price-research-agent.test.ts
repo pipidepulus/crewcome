@@ -2,10 +2,27 @@ import { expect, test, vi } from "vitest";
 import { materialQuoteAgent } from "../src/agents/material-quote-agent";
 import type {
   OpenAIResponsesClient,
-  OpenAIResponsesRequest,
+  OpenAIResponsesResponse,
 } from "../src/agents/client";
 
-function makeResponse(payload: Record<string, unknown>) {
+const source = {
+  title: "Materials Supplier",
+  url: "https://materials.example/products/concrete",
+};
+
+const materials = [
+  {
+    materialId: "ready-mix-concrete-4000-psi" as const,
+    label: "Ready-mix concrete, 4,000 PSI",
+    quantity: 24,
+    unit: "CY",
+  },
+];
+
+function makeResponse(
+  payload: Record<string, unknown>,
+  overrides: Partial<OpenAIResponsesResponse> = {},
+): OpenAIResponsesResponse {
   return {
     model: "gpt-6-luna",
     output: [
@@ -16,117 +33,144 @@ function makeResponse(payload: Record<string, unknown>) {
       },
     ],
     usage: { inputTokens: 50, outputTokens: 30 },
+    webSearchUsed: true,
+    webSearchSources: [source],
+    ...overrides,
   };
 }
 
-const request = {
-  query: "ready-mix concrete",
-  sources: [
+function draft(
+  priceText = "$165.00 per cubic yard",
+  sourceUrl = source.url,
+) {
+  return {
+    summary: "The report lists public prices exactly as shown by their sources.",
+    advisoryFlags: ["Prices and availability may change."],
+    materials: [
+      {
+        materialId: "ready-mix-concrete-4000-psi",
+        findings: [
+          {
+            item: "Ready-mix concrete, 4,000 PSI",
+            priceText,
+            sourceUrl,
+          },
+        ],
+      },
+    ],
+  };
+}
+
+test("requires web search and returns only price findings linked to returned sources", async () => {
+  const generate = vi.fn<OpenAIResponsesClient["generate"]>(async () =>
+    makeResponse(draft()),
+  );
+  const agent = materialQuoteAgent({
+    generate,
+  });
+
+  const result = await agent.generateResearch({ materials });
+  const request = generate.mock.calls[0]?.[0];
+  const prompt = request?.input[0]?.content[0]?.text ?? "";
+
+  expect(result.draft.materials).toEqual([
     {
-      source: "zinc_mcp" as const,
-      status: "available" as const,
-      items: [
+      materialId: "ready-mix-concrete-4000-psi",
+      findings: [
         {
-          item: "Ready-mix concrete",
-          unit: "CY",
-          kind: "catalog_price" as const,
+          item: "Ready-mix concrete, 4,000 PSI",
+          priceText: "$165.00 per cubic yard",
+          sourceTitle: "Materials Supplier",
+          sourceUrl: source.url,
         },
       ],
     },
-  ],
-};
-
-test("summarizes provider metadata without sending or returning prices", async () => {
-  const generate = vi.fn(async (request: OpenAIResponsesRequest) => {
-    void request;
-    return makeResponse({
-      summary: "One provider returned a ready-mix catalog result.",
-      advisoryFlags: [],
-    });
-  });
-  const agent = materialQuoteAgent({
-    generate: generate as unknown as OpenAIResponsesClient["generate"],
-  });
-
-  const result = await agent.generateSummary(request);
-  const serializedRequest = JSON.stringify(generate.mock.calls[0]?.[0]);
-
-  expect(result.draft).toEqual({
-    summary: "One provider returned a ready-mix catalog result.",
-    advisoryFlags: [],
-  });
-  expect(serializedRequest).not.toContain("priceUsd");
-  expect(serializedRequest).not.toContain("unit_price");
-  expect(generate).toHaveBeenCalledWith(
-    expect.objectContaining({
-      text: expect.objectContaining({
-        format: expect.objectContaining({
-          name: "material_price_research_summary",
-          strict: true,
-          schema: expect.objectContaining({ additionalProperties: false }),
-        }),
+  ]);
+  expect(request).toMatchObject({
+    model: "gpt-6-luna",
+    tools: [
+      expect.objectContaining({
+        type: "web_search",
+        search_context_size: "medium",
+        user_location: { type: "approximate", country: "US" },
       }),
-    }),
-  );
+    ],
+    toolChoice: "required",
+    include: ["web_search_call.action.sources"],
+    maxToolCalls: 16,
+    text: {
+      format: expect.objectContaining({
+        name: "material_web_price_research",
+        strict: true,
+      }),
+    },
+  });
+  expect(JSON.stringify(request)).toContain("Ready-mix concrete, 4,000 PSI");
+  expect(prompt).toContain('"quantity":24');
 });
 
-test("rejects model-authored price fields after the single retry", async () => {
-  const generate = vi.fn(async (request: OpenAIResponsesRequest) => {
-    void request;
-    return makeResponse({
-      summary: "A model-authored price must not be accepted.",
-      advisoryFlags: [],
-      priceUsd: 999,
-    });
-  });
+test("rejects a price citation not returned by the web-search response", async () => {
+  const generate = vi.fn(async () => makeResponse(
+    draft("$165.00 per cubic yard", "https://unrelated.example/price"),
+  ));
   const agent = materialQuoteAgent({
     generate: generate as unknown as OpenAIResponsesClient["generate"],
   });
 
-  await expect(agent.generateSummary(request)).rejects.toThrow(
-    /failed Zod validation/,
+  await expect(agent.generateResearch({ materials })).rejects.toThrow(
+    /not returned by web search/i,
   );
   expect(generate).toHaveBeenCalledTimes(2);
 });
 
-test("rejects price claims in model-authored summaries and advisory flags", async () => {
-  for (const payload of [
-    {
-      summary: "A provider listed a unit price of $999 per bag.",
-      advisoryFlags: [],
-    },
-    {
-      summary: "One provider returned usable item data.",
-      advisoryFlags: ["The estimated price is USD 999 per bag."],
-    },
-    {
-      summary: "The unit costs 42 per bag.",
-      advisoryFlags: [],
-    },
-    {
-      summary: "Concrete mix is listed at 42 per bag.",
-      advisoryFlags: [],
-    },
-    {
-      summary: "It comes to 42 per bag.",
-      advisoryFlags: [],
-    },
-    {
-      summary: "One source returned item data.",
-      advisoryFlags: ["The material costs forty-two dollars per bag."],
-    },
-  ]) {
-    const generate = vi.fn(async (request: OpenAIResponsesRequest) => {
-      void request;
-      return makeResponse(payload);
-    });
-    const agent = materialQuoteAgent({
-      generate: generate as unknown as OpenAIResponsesClient["generate"],
-    });
+test("rejects prices without an explicit USD marker", async () => {
+  const generate = vi.fn(async () => makeResponse(draft("165 per cubic yard")));
+  const agent = materialQuoteAgent({
+    generate: generate as unknown as OpenAIResponsesClient["generate"],
+  });
 
-    await expect(agent.generateSummary(request)).rejects.toThrow(
-      /failed Zod validation/,
-    );
-    expect(generate).toHaveBeenCalledTimes(2);
-  }
+  await expect(agent.generateResearch({ materials })).rejects.toThrow(
+    /USD|price/i,
+  );
+  expect(generate).toHaveBeenCalledTimes(2);
+});
+
+test("requires a completed web-search call", async () => {
+  const generate = vi.fn(async () =>
+    makeResponse(draft(), { webSearchUsed: false }),
+  );
+  const agent = materialQuoteAgent({
+    generate: generate as unknown as OpenAIResponsesClient["generate"],
+  });
+
+  await expect(agent.generateResearch({ materials })).rejects.toThrow(
+    /web search/i,
+  );
+  expect(generate).toHaveBeenCalledTimes(2);
+});
+
+test("rejects missing or duplicate material results", async () => {
+  const generate = vi.fn(async () =>
+    makeResponse({
+      ...draft(),
+      materials: [
+        {
+          materialId: "ready-mix-concrete-4000-psi",
+          findings: [],
+        },
+        {
+          materialId: "ready-mix-concrete-4000-psi",
+          findings: [],
+        },
+      ],
+    }),
+  );
+  const agent = materialQuoteAgent({
+    generate: generate as unknown as OpenAIResponsesClient["generate"],
+  });
+
+  await expect(agent.generateResearch({ materials })).rejects.toThrow(
+    /material/i,
+  );
+  expect(generate).toHaveBeenCalledTimes(2);
 });

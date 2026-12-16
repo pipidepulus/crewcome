@@ -5,7 +5,7 @@ import { fieldTriageAgent } from "../src/agents/field-triage-agent";
 import type { OpenAIResponsesClient } from "../src/agents/client";
 import type {
   AgentResult,
-  MaterialPriceResearchSummary,
+  MaterialWebResearchResult,
   AttendanceAuditResult,
   FieldTriageResult,
 } from "../src/agents/schemas";
@@ -33,22 +33,23 @@ function makeResponse(payload: Record<string, unknown>) {
       },
     ],
     usage: { inputTokens: 50, outputTokens: 30 },
+    webSearchUsed: true,
+    webSearchSources: [
+      {
+        title: "Materials Supplier",
+        url: "https://materials.example/products/concrete",
+      },
+    ],
   };
 }
 
 const materialResearchRequest = {
-  query: "ready-mix concrete",
-  sources: [
+  materials: [
     {
-      source: "zinc_mcp" as const,
-      status: "available" as const,
-      items: [
-        {
-          item: "Ready-mix concrete",
-          unit: "CY",
-          kind: "catalog_price" as const,
-        },
-      ],
+      materialId: "ready-mix-concrete-4000-psi" as const,
+      label: "Ready-mix concrete, 4,000 PSI",
+      quantity: 24,
+      unit: "CY",
     },
   ],
 };
@@ -57,8 +58,14 @@ test("all workflow agents use the configured model and strict schemas", async ()
   const originalModel = process.env.AI_MODEL;
   const payloads: Record<string, unknown>[] = [
     {
-      summary: "One provider returned a catalog price result.",
+      summary: "The report contains sourced public listings.",
       advisoryFlags: [],
+      materials: [
+        {
+          materialId: "ready-mix-concrete-4000-psi",
+          findings: [],
+        },
+      ],
     },
     {
       projectId: "proj-1",
@@ -101,7 +108,7 @@ test("all workflow agents use the configured model and strict schemas", async ()
 
   try {
     process.env.AI_MODEL = "configured-test-model";
-    await materialAgent.generateSummary(materialResearchRequest);
+    await materialAgent.generateResearch(materialResearchRequest);
     await attendanceAgent.generateAudit({
       projectId: "proj-1",
       workDate: "2026-12-10",
@@ -116,7 +123,7 @@ test("all workflow agents use the configured model and strict schemas", async ()
     });
 
     delete process.env.AI_MODEL;
-    await materialAgent.generateSummary(materialResearchRequest);
+    await materialAgent.generateResearch(materialResearchRequest);
     await attendanceAgent.generateAudit({
       projectId: "proj-1",
       workDate: "2026-12-10",
@@ -139,10 +146,10 @@ test("all workflow agents use the configured model and strict schemas", async ()
 
   expect(generate).toHaveBeenCalledTimes(6);
   const expectedRequests = [
-    ["configured-test-model", "material_price_research_summary"],
+    ["configured-test-model", "material_web_price_research"],
     ["configured-test-model", "attendance_audit_result"],
     ["configured-test-model", "field_triage_result"],
-    ["gpt-6-luna", "material_price_research_summary"],
+    ["gpt-6-luna", "material_web_price_research"],
     ["gpt-6-luna", "attendance_audit_result"],
     ["gpt-6-luna", "field_triage_result"],
   ] as const;
@@ -164,39 +171,43 @@ test("all workflow agents use the configured model and strict schemas", async ()
   }
 });
 
-test("materialQuoteAgent returns a validated research summary on first attempt", async () => {
-  const { generate } = makeMockClient(async () => ({
-    model: "gpt-6-luna",
-    output: [
-      {
-        type: "message",
-        role: "assistant",
-        content: [
-          {
-            type: "output_text",
-            text: JSON.stringify({
-              summary: "Zinc returned a catalog price result.",
-              advisoryFlags: [],
-            }),
-          },
-        ],
-      },
-    ],
-    usage: { inputTokens: 50, outputTokens: 30 },
-  }));
+test("materialQuoteAgent returns a validated sourced report on first attempt", async () => {
+  const { generate } = makeMockClient(async () =>
+    makeResponse({
+      summary: "The report contains sourced public listings.",
+      advisoryFlags: [],
+      materials: [
+        {
+          materialId: "ready-mix-concrete-4000-psi",
+          findings: [
+            {
+              item: "Ready-mix concrete, 4,000 PSI",
+              priceText: "$165.00 per cubic yard",
+              sourceUrl: "https://materials.example/products/concrete",
+            },
+          ],
+        },
+      ],
+    }),
+  );
 
   const agent = materialQuoteAgent({
     generate: generate as unknown as OpenAIResponsesClient["generate"],
   });
 
-  const result = (await agent.generateSummary(
+  const result = (await agent.generateResearch(
     materialResearchRequest,
-  )) as AgentResult<MaterialPriceResearchSummary>;
+  )) as AgentResult<MaterialWebResearchResult>;
 
   expect(result.validated).toBe(true);
   expect(result.advisoryOnly).toBe(true);
-  expect(result.draft.summary).toBe("Zinc returned a catalog price result.");
-  expect("priceUsd" in result.draft).toBe(false);
+  expect(result.draft.summary).toBe(
+    "The report contains sourced public listings.",
+  );
+  expect(result.draft.materials[0]?.findings[0]).toMatchObject({
+    priceText: "$165.00 per cubic yard",
+    sourceTitle: "Materials Supplier",
+  });
   expect(generate).toHaveBeenCalledTimes(1);
 });
 
@@ -210,8 +221,8 @@ test("materialQuoteAgent retries once and then throws on invalid output", async 
   });
 
   await expect(
-    agent.generateSummary(materialResearchRequest),
-  ).rejects.toThrow(/failed Zod validation/);
+    agent.generateResearch(materialResearchRequest),
+  ).rejects.toThrow(/failed validation/);
 
   expect(generate).toHaveBeenCalledTimes(2);
 });
@@ -223,7 +234,7 @@ test("materialQuoteAgent throws when API key is not configured", async () => {
   try {
     const agent = materialQuoteAgent();
     await expect(
-      agent.generateSummary(materialResearchRequest),
+      agent.generateResearch(materialResearchRequest),
     ).rejects.toThrow(/OPENAI_API_KEY|not configured/i);
   } finally {
     if (originalKey !== undefined) {

@@ -106,7 +106,7 @@ export interface Project {
   address?: string;                  // Optional jobsite address used for map lookup
   status: "planning" | "active" | "completed" | "archived";
   isDemoSeed: boolean;               // true for the 40,000 SF Warehouse Demo
-  usZipCode: string;                 // Used for USA material supplier pricing
+  usZipCode: string;                 // US jobsite ZIP code
   usStateCode: string;               // US jobsite state code
   timeZone: string;                  // Admin-confirmed IANA time zone
   timeZoneHistory: ProjectTimeZoneEntry[];
@@ -319,15 +319,15 @@ export interface MaterialQuote {
   projectId: string;
   createdByUserId: string;
   title: string;
-  query: string;
-  requestedQuantity: number;
-  requestedUnit: string;
+  query?: string;                    // Legacy single-material reports
+  requestedQuantity?: number;        // Legacy single-material reports
+  requestedUnit?: string;            // Legacy single-material reports
   status: "draft" | "saved";
   isNonBinding: true;
   aiSummary: string;
   advisoryFlags: string[];
   aiModel: string;
-  providerResults: Array<{
+  providerResults: Array<{           // Historical provider results; new reports leave this empty
     source:
       | "zinc_mcp"
       | "cintra_supply_mcp"
@@ -356,6 +356,19 @@ export interface MaterialQuote {
     message?: string;
     error?: string;
     externalReference?: string;
+  }>;
+  researchMaterials?: Array<{
+    materialId: string;
+    label: string;
+    requestedQuantity: number;
+    requestedUnit: string;
+    status: "found" | "no-results";
+    findings: Array<{
+      item: string;
+      priceText: string;              // Price as listed, not numerically calculated
+      sourceTitle: string;
+      sourceUrl: string;
+    }>;
   }>;
   createdAt: Date;
   updatedAt: Date;
@@ -560,9 +573,9 @@ confirmation does not record material consumption or manage inventory.
 
 ## MVP implementation checks
 
-The existing `MaterialQuote` fields identify quote-level sources and dates and
-the supplier for each line. Additional per-line provenance or freshness fields
-are not required for the MVP.
+New `MaterialQuote` reports preserve each requested catalog material and its
+source-linked listed price text. Legacy provider snapshots remain readable;
+new web-research reports do not write to the legacy `providerResults` field.
 
 Enforce and verify immutable raw punches and GPS telemetry, approval audit
 history, references, validation, and indexes on every applicable write path.

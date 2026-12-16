@@ -18,6 +18,31 @@ export interface TextFormat {
   format?: JsonSchemaFormat;
 }
 
+export interface OpenAIWebSearchTool {
+  type: "web_search";
+  search_context_size?: "low" | "medium" | "high";
+  user_location?: {
+    type: "approximate";
+    country?: string;
+    city?: string;
+    region?: string;
+    timezone?: string;
+  };
+}
+
+export interface OpenAIWebSearchSource {
+  title: string;
+  url: string;
+}
+
+export interface OpenAIResponsesAnnotation {
+  type: string;
+  title?: string;
+  url?: string;
+  start_index?: number;
+  end_index?: number;
+}
+
 export interface OpenAIResponsesMessage {
   role: "system" | "user" | "assistant";
   content: Array<{
@@ -31,6 +56,10 @@ export interface OpenAIResponsesRequest {
   input: OpenAIResponsesMessage[];
   reasoningEffort?: ReasoningEffort;
   text?: TextFormat;
+  tools?: OpenAIWebSearchTool[];
+  toolChoice?: "auto" | "required" | "none";
+  include?: Array<"web_search_call.action.sources">;
+  maxToolCalls?: number;
 }
 
 export interface OpenAIResponsesOutputMessage {
@@ -39,6 +68,7 @@ export interface OpenAIResponsesOutputMessage {
   content: Array<{
     type: "output_text";
     text: string;
+    annotations?: OpenAIResponsesAnnotation[];
   }>;
 }
 
@@ -51,6 +81,8 @@ export interface OpenAIResponsesResponse {
   model: ModelName;
   output: OpenAIResponsesOutputMessage[];
   usage: OpenAIResponsesUsage;
+  webSearchUsed?: boolean;
+  webSearchSources?: OpenAIWebSearchSource[];
 }
 
 export interface OpenAIResponsesClient {

@@ -20,14 +20,12 @@ flowchart TB
         API["Route Handlers: /api (registration/Admin), /api/v1 (production reports)"]
         GEO["Geo Service (Turf.js)"]
         AGT["AI Orchestrator (Responses API)"]
-        US["US Supplier Adapters"]
     end
 
     subgraph Cloud["Managed Services"]
         CLK["Clerk (Identity)"]
         MDB["MongoDB Atlas (GeoJSON fields, ACID Tx, MaterialQuotes)"]
-        OPENAI["OpenAI Responses API (gpt-6-luna)"]
-        EXT["US Price Research Providers<br/>(SerpAPI Home Depot, Zinc MCP, Cintra Supply MCP, SSG MFG MCP)"]
+        OPENAI["OpenAI Responses API (gpt-6-luna + web_search)"]
     end
 
     ADM --> PX
@@ -40,8 +38,6 @@ flowchart TB
     API --> MDB
     API --> AGT
     AGT --> OPENAI
-    AGT --> US
-    US --> EXT
 ```
 
 ## Production Report API and Planned Field Client Flow
@@ -286,11 +282,10 @@ crewcome/
 │   ├── agents/
 │   │   ├── client.ts                # Direct OpenAI Responses API client
 │   │   ├── prompts/                 # Versioned developer instructions (code-first)
-│   │   ├── tools/                   # Deterministic tools (MongoDB lookup, Turf geo, US supplier connectors)
+│   │   ├── tools/                   # Deterministic tools (MongoDB lookup, Turf geo, price-research validation)
 │   │   └── workflows/               # fieldTriageAgent, attendanceAuditorAgent, materialQuoteAgent, executiveExportAgent
-│   ├── integrations/
-│   │   └── us-suppliers/            # Allowlisted US price-research MCP adapters
 │   ├── lib/
+│   │   ├── material-research.ts     # Predefined material catalog and web-research schemas
 │   │   ├── mongodb.ts               # Singleton Mongoose connection + attachDatabasePool
 │   │   ├── auth.ts                  # Clerk auth() + strict role & single-supervisor project guards
 │   │   └── geo.ts                   # Turf.js geofence & GPS accuracy validation helpers
@@ -387,5 +382,5 @@ Keep the embedded diagrams and their standalone counterparts synchronized.
 ## Environment Variables (`.env.example`)
 
 The checked-in [`.env.example`](../.env.example) is the source of truth.
-SerpAPI Home Depot search uses the server-side `SERPAPI_API_KEY`; Zinc, Cintra,
-and SSG MCP adapters require no API key.
+Material price research uses the existing `OPENAI_API_KEY` through the
+Responses API `web_search` tool; no supplier-specific credentials are needed.
