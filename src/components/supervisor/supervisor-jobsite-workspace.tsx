@@ -2,7 +2,14 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
 import {
   createColumnHelper,
   tableFeatures,
@@ -26,7 +33,6 @@ import {
   hoursToMilliseconds,
   parseProductionQuantityInput,
   prepareAttendanceApprovalChange,
-  recordsForQuery,
   summarizeDailyHours,
   type GpsDisplayStatus,
 } from "@/lib/supervisor-workspace-utils";
@@ -242,6 +248,16 @@ const tabs = [
 ] as const;
 
 type WorkspaceTab = (typeof tabs)[number]["id"];
+
+type QueryResult<T> =
+  | { key: string; status: "loading" }
+  | { key: string; status: "success"; data: T }
+  | { key: string; status: "error"; error: string };
+
+const emptyAttendance: AttendanceRecord[] = [];
+const emptyReviewShifts: ReviewShift[] = [];
+const emptyReports: ProductionReport[] = [];
+const subscribeToHydration = () => () => {};
 
 const allocationTableFeatures = tableFeatures({});
 const allocationColumn = createColumnHelper<
@@ -1437,181 +1453,207 @@ export function SupervisorJobsiteWorkspace({
   workPackages: SupervisorWorkPackage[];
 }) {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("map");
-  const [workDate, setWorkDate] = useState("");
-  const [dateError, setDateError] = useState("");
-  const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
-  const [reviewShifts, setReviewShifts] = useState<ReviewShift[]>([]);
-  const [reports, setReports] = useState<ProductionReport[]>([]);
-  const [attendanceLoading, setAttendanceLoading] = useState(false);
-  const [productionLoading, setProductionLoading] = useState(false);
-  const [attendanceError, setAttendanceError] = useState("");
-  const [productionError, setProductionError] = useState("");
+  const hydrated = useSyncExternalStore(
+    subscribeToHydration,
+    () => true,
+    () => false,
+  );
+  const [dateSelection, setDateSelection] = useState<{
+    timeZone: string;
+    value: string;
+  } | null>(null);
+  const [previousTimeZone, setPreviousTimeZone] = useState(project.timeZone);
+  if (previousTimeZone !== project.timeZone) {
+    setPreviousTimeZone(project.timeZone);
+    setDateSelection(null);
+  }
+  const defaultDate = useMemo(() => {
+    if (!hydrated) return { value: "", error: "" };
+    try {
+      return { value: projectLocalDate(project.timeZone), error: "" };
+    } catch (error) {
+      return {
+        value: "",
+        error:
+          error instanceof Error
+            ? error.message
+            : "The project date could not be determined.",
+      };
+    }
+  }, [hydrated, project.timeZone]);
+  const workDate =
+    dateSelection?.timeZone === project.timeZone
+      ? dateSelection.value
+      : defaultDate.value;
+  const dateError = defaultDate.error;
+  const [attendanceResult, setAttendanceResult] = useState<QueryResult<{
+    records: AttendanceRecord[];
+    reviewShifts: ReviewShift[];
+  }> | null>(null);
+  const [productionResult, setProductionResult] = useState<QueryResult<
+    ProductionReport[]
+  > | null>(null);
+  const attendanceRequest = useRef(0);
+  const productionRequest = useRef(0);
   const [actionError, setActionError] = useState("");
   const [actionMessage, setActionMessage] = useState("");
   const [savingAttendanceId, setSavingAttendanceId] = useState<string | null>(
     null,
   );
   const [savingReportId, setSavingReportId] = useState<string | null>(null);
-  const [attendanceQueryKey, setAttendanceQueryKey] = useState<string | null>(
-    null,
-  );
-  const [productionQueryKey, setProductionQueryKey] = useState<string | null>(
-    null,
-  );
   const selectedQueryKey = `${project.id}:${workDate}`;
-  const visibleAttendance = useMemo(
-    () =>
-      recordsForQuery(
-        attendance,
-        attendanceQueryKey,
-        selectedQueryKey,
-        workDate,
-      ),
-    [attendance, attendanceQueryKey, selectedQueryKey, workDate],
-  );
+  const activeQueryKey = useRef<string | null>(null);
+  const [previousQueryKey, setPreviousQueryKey] = useState(selectedQueryKey);
+  if (previousQueryKey !== selectedQueryKey) {
+    setPreviousQueryKey(selectedQueryKey);
+    setAttendanceResult(null);
+    setProductionResult(null);
+  }
+  const currentAttendance =
+    attendanceResult?.key === selectedQueryKey ? attendanceResult : null;
+  const currentProduction =
+    productionResult?.key === selectedQueryKey ? productionResult : null;
+  const attendanceLoading =
+    Boolean(workDate) &&
+    (!currentAttendance || currentAttendance.status === "loading");
+  const productionLoading =
+    Boolean(workDate) &&
+    (!currentProduction || currentProduction.status === "loading");
+  const attendanceError =
+    currentAttendance?.status === "error" ? currentAttendance.error : "";
+  const productionError =
+    currentProduction?.status === "error" ? currentProduction.error : "";
+  const visibleAttendance =
+    currentAttendance?.status === "success"
+      ? currentAttendance.data.records
+      : emptyAttendance;
   const visibleReviewShifts =
-    attendanceQueryKey === selectedQueryKey ? reviewShifts : [];
-  const visibleReports = useMemo(
-    () =>
-      recordsForQuery(
-        reports,
-        productionQueryKey,
-        selectedQueryKey,
-        workDate,
-      ),
-    [productionQueryKey, reports, selectedQueryKey, workDate],
-  );
+    currentAttendance?.status === "success"
+      ? currentAttendance.data.reviewShifts
+      : emptyReviewShifts;
+  const visibleReports =
+    currentProduction?.status === "success"
+      ? currentProduction.data
+      : emptyReports;
 
   useEffect(() => {
-    try {
-      setWorkDate(projectLocalDate(project.timeZone));
-      setDateError("");
-    } catch (error) {
-      setWorkDate("");
-      setDateError(
-        error instanceof Error
-          ? error.message
-          : "The project date could not be determined.",
-      );
-    }
-  }, [project.timeZone]);
+    activeQueryKey.current = selectedQueryKey;
+    return () => {
+      activeQueryKey.current = null;
+    };
+  }, [selectedQueryKey]);
 
   useEffect(() => {
-    if (!workDate) {
-      setAttendance([]);
-      setReviewShifts([]);
-      setAttendanceQueryKey(null);
-      setAttendanceLoading(false);
-      return;
-    }
+    if (!workDate) return;
     const queryKey = `${project.id}:${workDate}`;
+    const request = attendanceRequest;
+    const requestId = ++request.current;
     let active = true;
-    setAttendanceQueryKey(null);
-    setAttendanceLoading(true);
-    setAttendanceError("");
     void fetchAllAttendance(project.id, workDate)
-      .then(({ records, reviewShifts: nextReviewShifts }) => {
-        if (active) {
-          setAttendance(records);
-          setReviewShifts(nextReviewShifts);
-          setAttendanceQueryKey(queryKey);
+      .then((data) => {
+        if (active && request.current === requestId) {
+          setAttendanceResult({ key: queryKey, status: "success", data });
         }
       })
       .catch((error: unknown) => {
-        if (active) {
-          setAttendanceQueryKey(null);
-          setAttendanceError(
-            error instanceof Error
-              ? error.message
-              : "Unable to retrieve attendance records.",
-          );
+        if (active && request.current === requestId) {
+          setAttendanceResult({
+            key: queryKey,
+            status: "error",
+            error:
+              error instanceof Error
+                ? error.message
+                : "Unable to retrieve attendance records.",
+          });
         }
-      })
-      .finally(() => {
-        if (active) setAttendanceLoading(false);
       });
     return () => {
       active = false;
+      request.current++;
     };
   }, [project.id, workDate]);
 
   useEffect(() => {
-    if (!workDate) {
-      setReports([]);
-      setProductionQueryKey(null);
-      setProductionLoading(false);
-      return;
-    }
+    if (!workDate) return;
     const queryKey = `${project.id}:${workDate}`;
+    const request = productionRequest;
+    const requestId = ++request.current;
     let active = true;
-    setProductionQueryKey(null);
-    setProductionLoading(true);
-    setProductionError("");
     void fetchAllProductionReports(project.id, workDate)
       .then((nextReports) => {
-        if (active) {
-          setReports(nextReports);
-          setProductionQueryKey(queryKey);
+        if (active && request.current === requestId) {
+          setProductionResult({
+            key: queryKey,
+            status: "success",
+            data: nextReports,
+          });
         }
       })
       .catch((error: unknown) => {
-        if (active) {
-          setProductionQueryKey(null);
-          setProductionError(
-            error instanceof Error
-              ? error.message
-              : "Unable to retrieve production reports.",
-          );
+        if (active && request.current === requestId) {
+          setProductionResult({
+            key: queryKey,
+            status: "error",
+            error:
+              error instanceof Error
+                ? error.message
+                : "Unable to retrieve production reports.",
+          });
         }
-      })
-      .finally(() => {
-        if (active) setProductionLoading(false);
       });
     return () => {
       active = false;
+      request.current++;
     };
   }, [project.id, workDate]);
 
   async function refreshAttendance() {
     if (!workDate) return;
-    setAttendanceQueryKey(null);
-    setAttendanceLoading(true);
-    setAttendanceError("");
+    const key = `${project.id}:${workDate}`;
+    if (activeQueryKey.current !== key) return;
+    const requestId = ++attendanceRequest.current;
+    setAttendanceResult({ key, status: "loading" });
     try {
       const nextAttendance = await fetchAllAttendance(project.id, workDate);
-      setAttendance(nextAttendance.records);
-      setReviewShifts(nextAttendance.reviewShifts);
-      setAttendanceQueryKey(`${project.id}:${workDate}`);
+      if (attendanceRequest.current === requestId) {
+        setAttendanceResult({ key, status: "success", data: nextAttendance });
+      }
     } catch (error) {
-      setAttendanceQueryKey(null);
-      setAttendanceError(
-        error instanceof Error
-          ? error.message
-          : "Unable to refresh attendance records.",
-      );
-    } finally {
-      setAttendanceLoading(false);
+      if (attendanceRequest.current === requestId) {
+        setAttendanceResult({
+          key,
+          status: "error",
+          error:
+            error instanceof Error
+              ? error.message
+              : "Unable to refresh attendance records.",
+        });
+      }
     }
   }
 
   async function refreshProduction() {
     if (!workDate) return;
-    setProductionQueryKey(null);
-    setProductionLoading(true);
-    setProductionError("");
+    const key = `${project.id}:${workDate}`;
+    if (activeQueryKey.current !== key) return;
+    const requestId = ++productionRequest.current;
+    setProductionResult({ key, status: "loading" });
     try {
       const nextReports = await fetchAllProductionReports(project.id, workDate);
-      setReports(nextReports);
-      setProductionQueryKey(`${project.id}:${workDate}`);
+      if (productionRequest.current === requestId) {
+        setProductionResult({ key, status: "success", data: nextReports });
+      }
     } catch (error) {
-      setProductionQueryKey(null);
-      setProductionError(
-        error instanceof Error
-          ? error.message
-          : "Unable to refresh production reports.",
-      );
-    } finally {
-      setProductionLoading(false);
+      if (productionRequest.current === requestId) {
+        setProductionResult({
+          key,
+          status: "error",
+          error:
+            error instanceof Error
+              ? error.message
+              : "Unable to refresh production reports.",
+        });
+      }
     }
   }
 
@@ -1761,7 +1803,12 @@ export function SupervisorJobsiteWorkspace({
               Work date
               <input
                 className="mt-1 min-h-10 rounded-md border border-input bg-background px-3 py-2 tabular-nums"
-                onChange={(event) => setWorkDate(event.target.value)}
+                onChange={(event) =>
+                  setDateSelection({
+                    timeZone: project.timeZone,
+                    value: event.target.value,
+                  })
+                }
                 type="date"
                 value={workDate}
               />

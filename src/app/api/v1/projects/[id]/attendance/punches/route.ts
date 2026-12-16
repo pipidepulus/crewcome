@@ -2,10 +2,7 @@ import mongoose from "mongoose";
 import connectMongo from "../../../../../../../lib/connect-mongodb";
 import { AttendanceRecord } from "../../../../../../../lib/models/attendance-record";
 import { AttendanceShift } from "../../../../../../../lib/models/attendance-shift";
-import type {
-  AttendanceShiftSnapshot,
-  RawAttendancePunch,
-} from "../../../../../../../lib/models/attendance-shift";
+import type { AttendanceShiftSnapshot } from "../../../../../../../lib/models/attendance-shift";
 import { Project } from "../../../../../../../lib/models/project";
 import { UserProfile } from "../../../../../../../lib/models/user-profile";
 import { nextAttendanceUpdatedAt } from "../../../../../../../lib/attendance-version";
@@ -102,7 +99,6 @@ async function submitInTransaction(
 ): Promise<AttendancePunchResult> {
   const session = await mongoose.startSession();
   try {
-    let result: AttendancePunchResult | undefined;
     const dataAccess: AttendancePunchDataAccess = {
       async getProject(projectId) {
         const project = await Project.findOne({
@@ -274,8 +270,7 @@ async function submitInTransaction(
       }
       return transactionResult;
     };
-    result = await submitAttendancePunch(input, runner, dataAccess, { now });
-    return result;
+    return await submitAttendancePunch(input, runner, dataAccess, { now });
   } finally {
     await session.endSession();
   }

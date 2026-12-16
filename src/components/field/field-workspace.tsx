@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type FormEvent,
 } from "react";
 import type { ProjectPolygon } from "../../lib/models/project";
@@ -18,7 +19,6 @@ import {
   flushFieldQueue,
   type CachedFieldShiftSnapshot,
   type FieldGpsPayload,
-  type FieldQueueStore,
   type FieldProductionReportPayload,
   type FieldPunchPayload,
   type PendingFieldSubmission,
@@ -290,21 +290,31 @@ function formatShiftTime(value: string, timeZone: string): string {
   }).format(new Date(value));
 }
 
+function subscribeToOnlineStatus(callback: () => void) {
+  window.addEventListener("online", callback);
+  window.addEventListener("offline", callback);
+  return () => {
+    window.removeEventListener("online", callback);
+    window.removeEventListener("offline", callback);
+  };
+}
+
 export function FieldWorkspace({
   identity,
   projects,
   packages,
 }: FieldWorkspaceProps) {
-  const queueStoreRef = useRef<FieldQueueStore | null>(null);
-  if (!queueStoreRef.current) {
-    queueStoreRef.current = createIndexedDbFieldQueueStore();
-  }
-  const queueStore = queueStoreRef.current;
+  const [queueStore] = useState(createIndexedDbFieldQueueStore);
 
   const [selectedProjectId, setSelectedProjectId] = useState(
     projects[0]?.id ?? "",
   );
-  const [online, setOnline] = useState<boolean | null>(null);
+  const selectedProjectRef = useRef(selectedProjectId);
+  const online = useSyncExternalStore<boolean | null>(
+    subscribeToOnlineStatus,
+    () => navigator.onLine,
+    () => null,
+  );
   const [queueReady, setQueueReady] = useState(false);
   const [pendingSubmissions, setPendingSubmissions] = useState<
     PendingFieldSubmission[]
@@ -322,7 +332,11 @@ export function FieldWorkspace({
   const [attendanceCacheTime, setAttendanceCacheTime] = useState("");
   const [gpsPreview, setGpsPreview] = useState<GpsPreview | null>(null);
   const [punchNote, setPunchNote] = useState("");
-  const [selectedPackageId, setSelectedPackageId] = useState("");
+  const [selectedPackageId, setSelectedPackageId] = useState(
+    () =>
+      packages.find((workPackage) => workPackage.projectId === projects[0]?.id)
+        ?.id ?? "",
+  );
   const [completedQuantity, setCompletedQuantity] = useState("");
   const [reportDrafts, setReportDrafts] = useState<FieldReportDrafts>({});
   const { notes: reportNotes, photoFile, aiAssisted } = getFieldReportDraft(
@@ -354,6 +368,13 @@ export function FieldWorkspace({
     () => packages.filter((workPackage) => workPackage.projectId === selectedProjectId),
     [packages, selectedProjectId],
   );
+  const [previousProjectPackages, setPreviousProjectPackages] =
+    useState(projectPackages);
+  if (previousProjectPackages !== projectPackages) {
+    setPreviousProjectPackages(projectPackages);
+    setSelectedPackageId(projectPackages[0]?.id ?? "");
+    setCompletedQuantity("");
+  }
   const selectedPackage = projectPackages.find(
     (workPackage) => workPackage.id === selectedPackageId,
   );
@@ -398,6 +419,7 @@ export function FieldWorkspace({
       const status = parseAttendanceStatus(
         await parseApiResponse(response, "Unable to load attendance status."),
       );
+      if (signal?.aborted || selectedProjectRef.current !== projectId) return;
       setAttendanceStatus(status);
       setAttendanceStateAvailable(true);
       setAttendanceError("");
@@ -510,9 +532,11 @@ export function FieldWorkspace({
           );
         }
         if (projectId === selectedProjectId) {
-          void refreshAttendance(projectId).catch((error: unknown) =>
-            setAttendanceError(errorMessage(error)),
-          );
+          void refreshAttendance(projectId).catch((error: unknown) => {
+            if (selectedProjectRef.current === projectId) {
+              setAttendanceError(errorMessage(error));
+            }
+          });
         }
       } catch (error) {
         const reason =
@@ -533,27 +557,20 @@ export function FieldWorkspace({
   );
 
   useEffect(() => {
-    if (!selectedProjectId) {
-      setAttendanceStatus(null);
-      setAttendanceStateAvailable(false);
-      return;
-    }
+    if (!selectedProjectId) return;
 
     const controller = new AbortController();
     let active = true;
-    setAttendanceStatus(null);
-    setAttendanceStateAvailable(false);
-    setAttendanceError("");
-    setAttendanceCacheTime("");
-
     const loadStatus = async () => {
       let snapshot: CachedFieldShiftSnapshot | null = null;
       try {
         snapshot = await queueStore.getShiftSnapshot(selectedProjectId);
       } catch (error) {
-        setStorageError(errorMessage(error));
+        if (active && selectedProjectRef.current === selectedProjectId) {
+          setStorageError(errorMessage(error));
+        }
       }
-      if (!active) return;
+      if (!active || selectedProjectRef.current !== selectedProjectId) return;
       if (snapshot) {
         setAttendanceStatus(cachedStatus(snapshot));
         setAttendanceStateAvailable(true);
@@ -583,46 +600,46 @@ export function FieldWorkspace({
 
   useEffect(() => {
     let active = true;
-    setOnline(navigator.onLine);
-    void refreshPendingQueue().catch((error: unknown) => {
-      if (active) {
-        setQueueReady(false);
-        setStorageError(errorMessage(error));
-      }
-    });
+    void queueStore
+      .list()
+      .then((submissions) => {
+        if (active) {
+          setPendingSubmissions(submissions);
+          setQueueReady(true);
+          setStorageError("");
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setQueueReady(false);
+          setStorageError(errorMessage(error));
+        }
+      });
 
     const handleOnline = () => {
-      setOnline(true);
       for (const project of projects) {
         void syncProject(project.id);
       }
       if (selectedProjectId) {
-        void refreshAttendance(selectedProjectId).catch((error: unknown) =>
-          setAttendanceError(errorMessage(error)),
-        );
+        void refreshAttendance(selectedProjectId).catch((error: unknown) => {
+          if (selectedProjectRef.current === selectedProjectId) {
+            setAttendanceError(errorMessage(error));
+          }
+        });
       }
     };
-    const handleOffline = () => setOnline(false);
     window.addEventListener("online", handleOnline);
-    window.addEventListener("offline", handleOffline);
     return () => {
       active = false;
       window.removeEventListener("online", handleOnline);
-      window.removeEventListener("offline", handleOffline);
     };
   }, [
     projects,
+    queueStore,
     refreshAttendance,
-    refreshPendingQueue,
     selectedProjectId,
     syncProject,
   ]);
-
-  useEffect(() => {
-    const firstPackage = projectPackages[0];
-    setSelectedPackageId(firstPackage?.id ?? "");
-    setCompletedQuantity("");
-  }, [selectedProjectId, projectPackages]);
 
   async function submitPunch(action: "clock_in" | "clock_out") {
     if (!activeProject || !queueReady) return;
@@ -873,7 +890,13 @@ export function FieldWorkspace({
             id="field-project"
             value={selectedProjectId}
             onChange={(event) => {
-              setSelectedProjectId(event.target.value);
+              const projectId = event.target.value;
+              selectedProjectRef.current = projectId;
+              setSelectedProjectId(projectId);
+              setAttendanceStatus(null);
+              setAttendanceStateAvailable(false);
+              setAttendanceError("");
+              setAttendanceCacheTime("");
               setActionError("");
               setQuickFillOpen(false);
               setQuickFillNote("");
