@@ -19,6 +19,7 @@ import {
   findProductionReportPhoto,
   MAX_PRODUCTION_REPORT_PHOTO_BYTES,
 } from "../../../../../../lib/production-report-photo-storage";
+import { withProductionPhotoLock } from "../../../../../../lib/production-report-photo-cleanup";
 import { requireProjectAccess } from "../../../../../../lib/project-auth";
 import {
   isPointInsideZone,
@@ -28,6 +29,8 @@ import {
 type CreateProductionReportInput = z.infer<
   typeof createProductionReportSchema
 >;
+
+class PhotoUnavailableError extends Error {}
 
 type ExistingSubmission = Pick<
   ProductionReportDocument,
@@ -184,6 +187,13 @@ export async function POST(
       if (existing) return responseForSubmission(existing, input);
     }
 
+    if (input.photoUrl) {
+      return Response.json(
+        { error: "External photo URLs are not accepted for new production reports." },
+        { status: 400 },
+      );
+    }
+
     if (input.photoId) {
       const photo = await findProductionReportPhoto({
         photoId: new mongoose.mongo.ObjectId(input.photoId),
@@ -231,7 +241,7 @@ export async function POST(
         isPointInsideZone(input.gps.lng, input.gps.lat, zone.geometry),
       );
     try {
-      const report = await ProductionReport.create({
+      const reportInput = {
         projectId: access.projectId,
         workPackageId: workPackage._id.toString(),
         submittedByUserId,
@@ -255,14 +265,36 @@ export async function POST(
         geofenceFlags: gpsResult.flags,
         ...(matchedZone && { matchedZoneId: matchedZone.zoneId }),
         ...(input.photoId && { photoId: input.photoId }),
-        ...(input.photoUrl && { photoUrl: input.photoUrl }),
         ...(input.notes !== undefined && { notes: input.notes }),
         ...(input.aiAssisted && { aiAssisted: input.aiAssisted }),
-        supervisorValidation: { status: "pending" },
-      });
+        supervisorValidation: { status: "pending" as const },
+      };
+      const report = input.photoId
+        ? await withProductionPhotoLock(async (session) => {
+            if (input.photoId) {
+              const photo = await findProductionReportPhoto({
+                photoId: new mongoose.mongo.ObjectId(input.photoId),
+                projectId: access.projectId,
+                submittedByUserId,
+                session,
+              });
+              if (!photo || photo.length > MAX_PRODUCTION_REPORT_PHOTO_BYTES) {
+                throw new PhotoUnavailableError();
+              }
+            }
+            const [created] = await ProductionReport.create([reportInput], { session });
+            return created;
+          })
+        : await ProductionReport.create(reportInput);
 
       return Response.json(report, { status: 201 });
     } catch (error) {
+      if (error instanceof PhotoUnavailableError) {
+        return Response.json(
+          { error: "Production report photo was not found for this worker." },
+          { status: 404 },
+        );
+      }
       if (!input.clientSubmissionId || !isDuplicateKey(error)) throw error;
       const existing = await ProductionReport.findOne(
         submissionFilter(

@@ -65,18 +65,23 @@ export async function findProductionReportPhoto({
   photoId,
   projectId,
   submittedByUserId,
+  session,
 }: {
   photoId: mongoose.mongo.ObjectId;
   projectId: string;
   submittedByUserId?: string;
+  session?: mongoose.mongo.ClientSession;
 }) {
   const bucket = getProductionReportPhotoBucket();
   return bucket
-    .find({
-      _id: photoId,
-      "metadata.projectId": projectId,
-      ...(submittedByUserId && { "metadata.submittedByUserId": submittedByUserId }),
-    })
+    .find(
+      {
+        _id: photoId,
+        "metadata.projectId": projectId,
+        ...(submittedByUserId && { "metadata.submittedByUserId": submittedByUserId }),
+      },
+      session ? { session } : undefined,
+    )
     .limit(1)
     .next();
 }

@@ -79,7 +79,7 @@ reconciliation, correction, and audit controls as the worker workflow.
 | Route | Key Components & Features |
 |---|---|
 | `/supervisor` | Verifies the current supervisor role and profile, then redirects when exactly one jobsite is assigned, lists only assigned jobsites when there are multiple, or shows an empty state when none are assigned. |
-| `/supervisor/jobsites/[id]` | **Daily Field Command** with server-checked project assignment and four responsive tabs:<br>1. **Map**: MapLibre GL JS + OpenFreeMap showing the perimeter, named sub-zones, and submitted attendance/production GPS points (`Green` = verified, `Amber` = low accuracy, `Red` = outside perimeter). The accuracy threshold is project-configured and cannot exceed 50m. If both flags apply, amber is primary and both flags remain visible.<br>2. **Attendance**: Project-local work-date filter and worker daily attendance review. Show optional check-in/out timestamps and GPS flags when present. Approve, adjust hours, or reject eligible worker records with a mandatory reason; show the persisted before/after audit history. The supervisor's own record is excluded and reviewed by an admin.<br>3. **Hours Allocation**: TanStack Table of approved worker records with per-worker Work Package allocation editor and bottom-sticky reconciliation: `Approved LH = Allocated LH + Unallocated LH`. The supervisor cannot allocate their own hours.<br>4. **Production**: Pending worker reports for the selected date, with quantity, notes, GPS flags, and an HTTPS `photoUrl` link when present. Validate, optionally adjust quantity, or reject. Binary photo upload/storage and an in-app photo preview are not implemented. |
+| `/supervisor/jobsites/[id]` | **Daily Field Command** with server-checked project assignment and four responsive tabs:<br>1. **Map**: MapLibre GL JS + OpenFreeMap showing the perimeter, named sub-zones, and submitted attendance/production GPS points (`Green` = verified, `Amber` = low accuracy, `Red` = outside perimeter). The accuracy threshold is project-configured and cannot exceed 50m. If both flags apply, amber is primary and both flags remain visible.<br>2. **Attendance**: Project-local work-date filter and worker daily attendance review. Show optional check-in/out timestamps and GPS flags when present. Approve, adjust hours, or reject eligible worker records with a mandatory reason; show the persisted before/after audit history. The supervisor's own record is excluded and reviewed by an admin.<br>3. **Hours Allocation**: TanStack Table of approved worker records with per-worker Work Package allocation editor and bottom-sticky reconciliation: `Approved LH = Allocated LH + Unallocated LH`. The supervisor cannot allocate their own hours.<br>4. **Production**: Pending worker reports for the selected date, with quantity, notes, GPS flags, uploaded photos, and existing `photoUrl` links when present. Validate, optionally adjust quantity, or reject. |
 
 ### Current implementation and pending punch flow
 
@@ -118,10 +118,9 @@ See [daily hours reconciliation](data-models.md#daily-hours-reconciliation).
 
 The production-report API is implemented at
 `GET`/`POST /api/v1/projects/{id}/production-reports` and
-`PATCH /api/v1/projects/{id}/production-reports/{reportId}`. The Field UI and
-offline queue remain planned. The API accepts `photoUrl` only as an HTTPS URL
-reference; binary upload, storage, compression, and image-size policy are not
-implemented.
+`PATCH /api/v1/projects/{id}/production-reports/{reportId}`. The Field UI queues
+offline submissions and photos. Uploaded photos are limited to 1 MiB. Existing
+`photoUrl` links remain readable, but new reports cannot add external links.
 
 Show pending punches and photos and their synchronization state. Let the worker
 retry and authorize removal of local copies only after synchronization is

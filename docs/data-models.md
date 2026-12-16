@@ -280,6 +280,7 @@ export interface ProductionReport {
   geofenceStatus: GeofenceStatus;
   geofenceFlags: GeofenceFlag[];
   matchedZoneId?: string;
+  photoId?: string;
   photoUrl?: string;
   notes?: string;
   aiAssisted?: {
@@ -306,11 +307,10 @@ status, flags, and matched sub-zone on the server. Review changes only
 Listings accept optional `workDate` and `status` filters and use `limit` (1–100)
 and an ObjectId `cursor`.
 
-`photoUrl` is an optional HTTPS URL reference (maximum 2,048 characters), not
-an uploaded file. No binary image-size limit, storage integration, or
-compression policy is implemented. The Field PWA/offline queue and idempotent
-retry flow remain planned; `gps.syncedOffline` is metadata only. The model
-supports optional AI-assistance metadata, but AI Quick-Fill is not implemented.
+New reports may reference an uploaded GridFS photo with `photoId`; the upload
+limit is 1 MiB. Existing `photoUrl` links remain readable, and exact retries of
+existing reports remain idempotent, but new reports cannot add `photoUrl`.
+The Field offline queue retains photos for upload on retry.
 
 // 9. MaterialQuote (Internal Price-Research Snapshot — No Price Catalog)
 export interface MaterialQuote {

@@ -61,7 +61,7 @@ describe("MongoDB connection", () => {
     expect(first).toBe(second);
     expect(database.construct).toHaveBeenCalledTimes(1);
     expect(database.construct).toHaveBeenCalledWith("mongodb://localhost/test", {
-      maxPoolSize: 10,
+      maxPoolSize: 5,
       minPoolSize: 0,
       serverSelectionTimeoutMS: 5000,
       socketTimeoutMS: 30000,

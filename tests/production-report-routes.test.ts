@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   productionReportFindOne: vi.fn(),
   productionReportFindOneAndUpdate: vi.fn(),
   findReportPhoto: vi.fn(),
+  withProductionPhotoLock: vi.fn(),
   repository: {},
 }));
 
@@ -49,6 +50,10 @@ vi.mock("../src/lib/models/production-report", () => ({
 vi.mock("../src/lib/production-report-photo-storage", () => ({
   findProductionReportPhoto: mocks.findReportPhoto,
   MAX_PRODUCTION_REPORT_PHOTO_BYTES: 1_048_576,
+}));
+
+vi.mock("../src/lib/production-report-photo-cleanup", () => ({
+  withProductionPhotoLock: mocks.withProductionPhotoLock,
 }));
 
 import {
@@ -164,10 +169,13 @@ describe("production report routes", () => {
     mocks.findProfile.mockResolvedValue(workerProfile);
     mocks.projectFindOne.mockReturnValue(leanResult(project));
     mocks.workPackageFindOne.mockReturnValue(leanResult(workPackage));
-    mocks.productionReportCreate.mockImplementation(async (input) => ({
-      _id: reportId,
-      ...input,
-    }));
+    mocks.productionReportCreate.mockImplementation(async (input) => {
+      if (Array.isArray(input)) return input.map((item) => ({ _id: reportId, ...item }));
+      return { _id: reportId, ...input };
+    });
+    mocks.withProductionPhotoLock.mockImplementation(async (operation) =>
+      operation({}),
+    );
     mocks.productionReportFind.mockReturnValue(listQuery([]));
     mocks.findReportPhoto.mockResolvedValue({ length: 512 });
     mocks.productionReportFindOne.mockReturnValue(
@@ -198,7 +206,6 @@ describe("production report routes", () => {
     const response = await POST(
       jsonRequest("POST", {
         ...baseReportInput,
-        photoUrl: "https://photos.example.test/report.jpg",
       }),
       routeParams(),
     );
@@ -223,7 +230,6 @@ describe("production report routes", () => {
         completedQuantity: 12.5,
         unit: "SF",
         matchedZoneId: "zone_a",
-        photoUrl: "https://photos.example.test/report.jpg",
         geofenceStatus: "VERIFIED_IN_ZONE",
         geofenceFlags: [],
         supervisorValidation: { status: "pending" },
@@ -275,7 +281,8 @@ describe("production report routes", () => {
       submittedByUserId: workerProfile.id,
     });
     expect(mocks.productionReportCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ photoId }),
+      [expect.objectContaining({ photoId })],
+      { session: expect.any(Object) },
     );
   });
 
@@ -293,6 +300,44 @@ describe("production report routes", () => {
     );
 
     expect(response.status).toBe(404);
+    expect(mocks.productionReportCreate).not.toHaveBeenCalled();
+  });
+
+  it("rejects a photo removed between initial validation and report creation", async () => {
+    mocks.findReportPhoto.mockResolvedValueOnce({ length: 512 }).mockResolvedValueOnce(null);
+
+    const response = await POST(
+      jsonRequest("POST", { ...baseReportInput, photoId: "eeeeeeeeeeeeeeeeeeeeeeee" }),
+      routeParams(),
+    );
+
+    expect(response.status).toBe(404);
+    expect(mocks.productionReportCreate).not.toHaveBeenCalled();
+  });
+
+  it("rejects a new report with an external photo URL", async () => {
+    const response = await POST(
+      jsonRequest("POST", {
+        ...baseReportInput,
+        photoUrl: "https://photos.example.test/report.jpg",
+      }),
+      routeParams(),
+    );
+
+    expect(response.status).toBe(400);
+    expect(mocks.productionReportCreate).not.toHaveBeenCalled();
+  });
+
+  it("still accepts an exact retry of an existing report with an external photo URL", async () => {
+    const photoUrl = "https://photos.example.test/report.jpg";
+    mocks.productionReportFindOne.mockReturnValue(
+      leanResult(existingSubmission({ photoUrl })),
+    );
+    const response = await POST(
+      jsonRequest("POST", { ...baseReportInput, clientSubmissionId, photoUrl }),
+      routeParams(),
+    );
+    expect(response.status).toBe(200);
     expect(mocks.productionReportCreate).not.toHaveBeenCalled();
   });
 

@@ -7,7 +7,7 @@ Single-company construction operations platform combining a Desktop Web CRM (Off
 - **Is:** a crew tracking and labor allocation tool for one construction company: attendance punches, production reports, work-package hour allocation, daily labor reconciliation, and admin-only construction price research.
 - **Is not:** payroll software, a multi-company SaaS, or a purchasing/warehouse inventory system. Admins may record purchases completed outside the app.
 
-An authenticated Clerk user with a verified primary email receives an `admin` role when registration completes. Sign-in alone does not create a MongoDB profile. The `/demo` page displays an in-memory synthetic **40,000 SF Distribution Warehouse**; it is not a persisted project and there is no database seed command.
+An authenticated Clerk user with a verified primary email can register as an `admin`, including when the company already has admins. Pre-registered crew members retain their assigned roles. Sign-in alone does not create a MongoDB profile. The `/demo` page displays an in-memory synthetic **40,000 SF Distribution Warehouse**; it is not a persisted project and there is no database seed command.
 
 ## Tech stack
 
@@ -36,6 +36,12 @@ your untracked `.env.local`:
 | `OPENAI_API_KEY` | Required for AI-assisted workflows, including price research |
 | `AI_MODEL` | Optional; defaults to `gpt-6-luna` |
 | `MONGODB_JOURNAL_URI` | Optional; no active application route uses the separate membership-journal connector |
+| `CRON_SECRET` | Required for the Vercel production-photo cleanup job |
+
+**Security:** Every admin can access all company projects and administrative data.
+Self-registration grants that access to eligible users with a verified email who do
+not already have a pre-registered crew profile. For demonstrations, use only
+synthetic data; registration does not isolate users or projects.
 
 Run the app with `npm run dev`, then open `http://localhost:3000/demo` to view
 the synthetic map. This demo is in-memory only. Registration may create the
@@ -47,6 +53,33 @@ registration** to create the demo company if needed and a MongoDB `UserProfile`
 with the `admin` role. The app creates an eligible registration receipt only
 after verifying the Clerk account and primary email. No Clerk Organization is
 used. After registration, open `/admin`.
+
+### Runtime limits
+
+Each MongoDB connection pool allows at most five application connections. The
+Mongoose and native MongoDB connectors have separate per-process caches, so
+multiple serverless instances can create additional pools.
+Production-report photos are limited to 1 MiB each; the limit does not cap total
+storage. OpenAI requests time out after 30 seconds per attempt, and material
+research can make two attempts. Verify actual service limits and capacity in the
+target deployment before relying on these settings.
+
+### Vercel photo cleanup
+
+The configured Vercel cron runs daily at 03:00 UTC. Set `CRON_SECRET` in Vercel;
+the endpoint rejects requests without it. It checks up to 500 photos per run,
+resumes the scan on later runs, and deletes up to 100 unreferenced photos at
+least 72 hours old. A backlog can delay cleanup beyond three days. Failed offline
+submissions retain their photo locally and can upload it again.
+
+Existing report `photoUrl` links remain available, but new reports cannot add
+them. Cleanup pauses while any report contains a `photoUrl`, because an external
+link could indirectly reference a stored photo. Monitor function logs for that
+condition and for job failures.
+
+Before enabling cleanup, retire or restrict older deployments and other writers
+that still accept new external photo URLs or do not use the photo cleanup lock.
+This configuration does not schedule cleanup on Render.
 
 ## Methodology
 

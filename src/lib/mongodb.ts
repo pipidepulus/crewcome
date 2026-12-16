@@ -30,7 +30,7 @@ export function createDatabaseConnector(
     const cacheEntry: CachedConnection = { uri, promise: undefined };
     const connectionPromise = (async () => {
       const client = new mongoose.mongo.MongoClient(uri, {
-        maxPoolSize: 10,
+        maxPoolSize: 5,
         minPoolSize: 0,
         serverSelectionTimeoutMS: 5_000,
         socketTimeoutMS: 30_000,

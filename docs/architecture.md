@@ -40,35 +40,33 @@ flowchart TB
     AGT --> OPENAI
 ```
 
-## Production Report API and Planned Field Client Flow
+## Production Report API and Field Client Flow
 
 Current registration and Admin endpoints remain under `/api`. Production
 report GET/POST and supervisor-review PATCH are implemented under `/api/v1`.
-The Field PWA, attendance endpoints, and IndexedDB offline queue shown below
-are not working code paths yet.
+The Field client retains pending submissions and photos in its IndexedDB queue.
 
 ```mermaid
 sequenceDiagram
     actor Worker as Worker Phone (/field)
-    participant PWA as Planned PWA Client (IndexedDB; not implemented)
+    participant PWA as PWA Client (IndexedDB)
     participant API as Production Report API (/api/v1/projects/{id}/production-reports)
     participant Geo as Geo Validator (Turf.js)
     participant DB as MongoDB Atlas
 
-    Worker->>PWA: Tap Log Production (+ optional photoUrl or AI-assisted draft)
+    Worker->>PWA: Tap Log Production (+ optional uploaded photo or AI-assisted draft)
     PWA->>Worker: Request one-time GPS (enableHighAccuracy: true)
     Worker-->>PWA: lat, lng, accuracyMeters, deviceCapturedAt
-    Note over PWA: Offline queue in IndexedDB is planned, not implemented
+    Note over PWA: Retain pending submissions and photos in IndexedDB
+    PWA->>API: Upload optional photo to GridFS
     PWA->>API: POST /api/v1/projects/{id}/production-reports + raw GPS
     API->>Geo: Validate Project perimeter and match a sub-zone
     Note over Geo: Evaluate accuracy and perimeter independently
     Geo-->>API: Primary status + all applicable flags + matchedZoneId
-    Note over API: Accept low accuracy/outside perimeter; photoUrl is a URL reference only
+    Note over API: Accept low accuracy/outside perimeter; new reports cannot add external photo URLs
     API->>DB: Save ProductionReport; preserve submitted quantity/GPS and set review pending
     DB-->>API: 201 Created
     API-->>PWA: Return report and server-derived GPS flags
-
-Clock-in/out APIs and the Field client flow remain planned.
 ```
 
 ## Role Hierarchy & Surface Separation
