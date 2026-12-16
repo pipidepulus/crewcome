@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   requireCompanyRole: vi.fn(),
   connectMongo: vi.fn(),
   lookupJobsiteAddress: vi.fn(),
+  lookupJobsiteAddressWithTimeZones: vi.fn(),
 }));
 
 vi.mock("../src/lib/auth", async (importOriginal) => {
@@ -20,6 +21,7 @@ vi.mock("../src/lib/connect-mongodb", () => ({
 
 vi.mock("../src/services/jobsite-geocoding", () => ({
   lookupJobsiteAddress: mocks.lookupJobsiteAddress,
+  lookupJobsiteAddressWithTimeZones: mocks.lookupJobsiteAddressWithTimeZones,
 }));
 
 import { GET } from "../src/app/api/admin/geocode/route";
@@ -40,6 +42,14 @@ describe("admin geocode route", () => {
       role: "admin",
     });
     mocks.connectMongo.mockResolvedValue(undefined);
+    mocks.lookupJobsiteAddress.mockResolvedValue({
+      ok: true,
+      locations: [],
+    });
+    mocks.lookupJobsiteAddressWithTimeZones.mockResolvedValue({
+      ok: true,
+      locations: [],
+    });
   });
 
   it("requires the admin role before calling the geocoding service", async () => {
@@ -51,24 +61,31 @@ describe("admin geocode route", () => {
 
     expect(response.status).toBe(403);
     expect(mocks.lookupJobsiteAddress).not.toHaveBeenCalled();
+    expect(mocks.lookupJobsiteAddressWithTimeZones).not.toHaveBeenCalled();
   });
 
   it("returns matched locations for the normalized search query", async () => {
-    const locations = [
-      {
-        latitude: 41.88,
-        longitude: -87.63,
-        displayName: "123 Jobsite Avenue, Chicago, Illinois",
-      },
-    ];
-    mocks.lookupJobsiteAddress.mockResolvedValue({ ok: true, locations });
+    const location = {
+      latitude: 41.88,
+      longitude: -87.63,
+      displayName: "123 Jobsite Avenue, Chicago, Illinois",
+    };
+    const locations = [{ ...location, timeZone: "America/Chicago" }];
+    mocks.lookupJobsiteAddress.mockResolvedValue({
+      ok: true,
+      locations: [location],
+    });
+    mocks.lookupJobsiteAddressWithTimeZones.mockResolvedValue({
+      ok: true,
+      locations,
+    });
 
     const response = await GET(
       requestWithQuery("  123 Jobsite Avenue 60601 IL  "),
     );
 
     expect(mocks.requireCompanyRole).toHaveBeenCalledWith(["admin"]);
-    expect(mocks.lookupJobsiteAddress).toHaveBeenCalledWith(
+    expect(mocks.lookupJobsiteAddressWithTimeZones).toHaveBeenCalledWith(
       "123 Jobsite Avenue 60601 IL",
     );
     expect(response.status).toBe(200);
@@ -80,6 +97,10 @@ describe("admin geocode route", () => {
       ok: true,
       locations: [],
     });
+    mocks.lookupJobsiteAddressWithTimeZones.mockResolvedValue({
+      ok: true,
+      locations: [],
+    });
 
     const response = await GET(requestWithQuery("unknown address"));
 
@@ -87,11 +108,53 @@ describe("admin geocode route", () => {
     await expect(response.json()).resolves.toEqual({ locations: [] });
   });
 
-  it("returns a recoverable error when the geocoding service is unavailable", async () => {
+  it("reports a location without a time zone when its boundary is ambiguous", async () => {
     mocks.lookupJobsiteAddress.mockResolvedValue({
+      ok: true,
+      locations: [
+        {
+          latitude: 41.88,
+          longitude: -87.63,
+          displayName: "123 Jobsite Avenue, Chicago, Illinois",
+        },
+      ],
+    });
+    mocks.lookupJobsiteAddressWithTimeZones.mockResolvedValue({
+      ok: true,
+      locations: [
+        {
+          latitude: 41.88,
+          longitude: -87.63,
+          displayName: "123 Jobsite Avenue, Chicago, Illinois",
+          timeZone: null,
+        },
+      ],
+    });
+
+    const response = await GET(requestWithQuery("123 Jobsite Avenue"));
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      locations: [
+        {
+          latitude: 41.88,
+          longitude: -87.63,
+          displayName: "123 Jobsite Avenue, Chicago, Illinois",
+          timeZone: null,
+        },
+      ],
+    });
+  });
+
+  it("returns a recoverable error when the geocoding service is unavailable", async () => {
+    const failure = {
       ok: false,
       status: 503,
       error: "Geocoding is temporarily unavailable.",
+    };
+    mocks.lookupJobsiteAddress.mockResolvedValue(failure);
+    mocks.lookupJobsiteAddressWithTimeZones.mockResolvedValue({
+      ...failure,
     });
 
     const response = await GET(requestWithQuery("123 Jobsite Avenue"));

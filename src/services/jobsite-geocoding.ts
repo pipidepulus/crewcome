@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { find } from "geo-tz";
 import {
   GeocodeCache,
   NominatimRequestGate,
@@ -17,6 +18,14 @@ const USER_AGENT =
 export type JobsiteGeocodeResult =
   | { ok: true; locations: GeocodeLocation[] }
   | { ok: false; status: 429 | 503; error: string };
+
+export type JobsiteGeocodeLocationWithTimeZone = GeocodeLocation & {
+  timeZone: string | null;
+};
+
+export type ProjectTimeZoneResolution =
+  | { ok: true; timeZone: string }
+  | { ok: false; status: 400 | 429 | 503; error: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -165,4 +174,58 @@ export async function lookupJobsiteAddress(
   ).lean();
 
   return { ok: true, locations };
+}
+
+export function getUniqueJobsiteTimeZone(
+  latitude: number,
+  longitude: number,
+): string | null {
+  const timeZones = [...new Set(find(latitude, longitude))];
+  return timeZones.length === 1 ? (timeZones[0] ?? null) : null;
+}
+
+export async function lookupJobsiteAddressWithTimeZones(
+  query: string,
+): Promise<
+  | { ok: true; locations: JobsiteGeocodeLocationWithTimeZone[] }
+  | { ok: false; status: 429 | 503; error: string }
+> {
+  const result = await lookupJobsiteAddress(query);
+  if (!result.ok) return result;
+
+  return {
+    ok: true,
+    locations: result.locations.map((location) => ({
+      ...location,
+      timeZone: getUniqueJobsiteTimeZone(
+        location.latitude,
+        location.longitude,
+      ),
+    })),
+  };
+}
+
+export async function resolveProjectTimeZone(
+  query: string,
+): Promise<ProjectTimeZoneResolution> {
+  const result = await lookupJobsiteAddressWithTimeZones(query);
+  if (!result.ok) return result;
+
+  const location = result.locations[0];
+  if (!location) {
+    return {
+      ok: false,
+      status: 400,
+      error: "No jobsite location could be resolved from the provided address.",
+    };
+  }
+  if (!location.timeZone) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Unable to determine a unique time zone for this jobsite.",
+    };
+  }
+
+  return { ok: true, timeZone: location.timeZone };
 }

@@ -3,6 +3,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { ProjectGeofenceEditor } from "@/components/admin/project-geofence-editor";
+import { buildJobsiteGeocodeQuery } from "@/lib/jobsite-address";
 import {
   CrewMemberForm,
   type CrewProfile,
@@ -49,20 +50,11 @@ interface JobsiteGeocodeLocation {
   latitude: number;
   longitude: number;
   displayName: string;
+  timeZone: string | null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
-}
-
-export function buildJobsiteGeocodeQuery(
-  address: string,
-  zipCode: string,
-  stateCode: string,
-): string {
-  return [address.trim(), zipCode.trim(), stateCode.trim().toUpperCase()]
-    .filter(Boolean)
-    .join(" ");
 }
 
 function readGeocodeLocations(
@@ -82,7 +74,10 @@ function readGeocodeLocations(
       location.longitude < -180 ||
       location.longitude > 180 ||
       typeof location.displayName !== "string" ||
-      location.displayName.trim().length === 0
+      location.displayName.trim().length === 0 ||
+      (location.timeZone !== null &&
+        (typeof location.timeZone !== "string" ||
+          location.timeZone.trim().length === 0))
     ) {
       return [];
     }
@@ -92,6 +87,7 @@ function readGeocodeLocations(
         latitude: location.latitude,
         longitude: location.longitude,
         displayName: location.displayName,
+        timeZone: location.timeZone,
       },
     ];
   });
@@ -101,14 +97,70 @@ function readGeocodeLocations(
     : locations;
 }
 
-function readApiError(payload: unknown): string | null {
+const apiErrorFieldLabels: Record<string, string> = {
+  name: "Project name",
+  code: "Project code",
+  address: "Site address",
+  usZipCode: "ZIP code",
+  usStateCode: "State",
+  timeZone: "Project time zone",
+  supervisorId: "Supervisor",
+  assignedWorkerIds: "Assigned crew",
+  geofence: "Project perimeter",
+  gpsAccuracyThresholdMeters: "GPS accuracy threshold",
+  subZones: "Sub-zones",
+  laborRatesUsd: "Labor rates",
+};
+
+export function readApiError(
+  payload: unknown,
+  includeValidationDetails = false,
+): string | null {
   if (
     typeof payload === "object" &&
     payload !== null &&
     "error" in payload &&
     typeof payload.error === "string"
   ) {
-    return payload.error;
+    if (
+      !includeValidationDetails ||
+      !("details" in payload) ||
+      !Array.isArray(payload.details)
+    ) {
+      return payload.error;
+    }
+
+    const details = payload.details.flatMap((detail: unknown) => {
+      if (
+        typeof detail !== "object" ||
+        detail === null ||
+        !("path" in detail) ||
+        !Array.isArray(detail.path) ||
+        !("message" in detail) ||
+        typeof detail.message !== "string"
+      ) {
+        return [];
+      }
+
+      const path = detail.path.filter(
+        (segment: unknown): segment is string | number =>
+          typeof segment === "string" || typeof segment === "number",
+      );
+      if (path.length !== detail.path.length) return [];
+
+      const [field, ...nestedPath] = path;
+      const fieldLabel =
+        typeof field === "string"
+          ? (apiErrorFieldLabels[field] ?? field)
+          : "Project details";
+      const fieldPath =
+        nestedPath.length > 0 ? ` (${nestedPath.join(".")})` : "";
+      return [`• ${fieldLabel}${fieldPath}: ${detail.message}`];
+    });
+
+    return details.length > 0
+      ? `${payload.error}\n${details.join("\n")}`
+      : payload.error;
   }
   return null;
 }
@@ -157,6 +209,9 @@ export function ProjectSetupForm({
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [locationStatus, setLocationStatus] = useState<string | null>(null);
+  const [timeZone, setTimeZone] = useState(
+    initialProject?.timeZone ?? "",
+  );
   const [referenceLocation, setReferenceLocation] =
     useState<JobsiteGeocodeLocation | null>(null);
   const [locating, setLocating] = useState(false);
@@ -181,6 +236,13 @@ export function ProjectSetupForm({
     );
   }
 
+  function clearDetectedJobsiteLocation(): void {
+    setReferenceLocation(null);
+    setTimeZone("");
+    setLocationError(null);
+    setLocationStatus(null);
+  }
+
   async function handleLocateOnMap(): Promise<void> {
     const form = formRef.current;
     if (!form) {
@@ -189,8 +251,14 @@ export function ProjectSetupForm({
     }
 
     const formData = new FormData(form);
+    const address = String(formData.get("address") ?? "");
+    if (!address.trim()) {
+      clearDetectedJobsiteLocation();
+      setLocationError("Enter a site address to determine its time zone.");
+      return;
+    }
     const query = buildJobsiteGeocodeQuery(
-      String(formData.get("address") ?? ""),
+      address,
       String(formData.get("usZipCode") ?? ""),
       String(formData.get("usStateCode") ?? ""),
     );
@@ -202,6 +270,8 @@ export function ProjectSetupForm({
 
     setLocationError(null);
     setLocationStatus(null);
+    setReferenceLocation(null);
+    setTimeZone("");
     setLocating(true);
     try {
       const response = await fetch(
@@ -221,14 +291,24 @@ export function ProjectSetupForm({
       }
       const location = locations[0];
       if (!location) {
-        setLocationStatus(
-          "No location match found. You can continue drawing the perimeter manually.",
+        setLocationError(
+          "No jobsite location was found. Update the address before saving.",
         );
         return;
       }
 
       setReferenceLocation(location);
-      setLocationStatus(`Map centered on ${location.displayName}.`);
+      if (!location.timeZone) {
+        setLocationError(
+          "Unable to determine a unique time zone for this jobsite. Update the address before saving.",
+        );
+        return;
+      }
+
+      setTimeZone(location.timeZone);
+      setLocationStatus(
+        `Map centered on ${location.displayName}. Project time zone set to ${location.timeZone}.`,
+      );
     } catch (cause) {
       setLocationError(
         cause instanceof Error
@@ -245,6 +325,13 @@ export function ProjectSetupForm({
     setErrorMessage(null);
     setSuccessMessage(null);
 
+    const formData = new FormData(event.currentTarget);
+    const address = String(formData.get("address") ?? "").trim();
+    if (!address) {
+      setErrorMessage("Enter a site address before saving the project.");
+      return;
+    }
+
     if (!supervisorId) {
       setErrorMessage(
         `Select one supervisor before ${isEditing ? "saving" : "creating"} the project.`,
@@ -258,7 +345,6 @@ export function ProjectSetupForm({
       return;
     }
 
-    const formData = new FormData(event.currentTarget);
     const laborRatesUsd: Partial<Record<WorkerType, number>> = {};
     for (const workerType of WORKER_TYPES) {
       const value = laborRates[workerType]?.trim();
@@ -292,10 +378,9 @@ export function ProjectSetupForm({
       const projectInput = {
         name: formData.get("name"),
         code: formData.get("code"),
-        address: String(formData.get("address") ?? ""),
+        address,
         usZipCode: formData.get("usZipCode"),
         usStateCode: String(formData.get("usStateCode")).toUpperCase(),
-        timeZone: formData.get("timeZone"),
         supervisorId,
         assignedWorkerIds,
         geofence,
@@ -321,7 +406,7 @@ export function ProjectSetupForm({
       const payload: unknown = await response.json();
       if (!response.ok) {
         throw new Error(
-          readApiError(payload) ??
+          readApiError(payload, true) ??
             `Unable to ${isEditing ? "save project settings" : "create the project"}.`,
         );
       }
@@ -401,19 +486,12 @@ export function ProjectSetupForm({
           {isEditing ? "Project settings" : "New project"}
         </h2>
         <p className="max-w-2xl text-sm text-muted-foreground">
-          Set the jobsite boundary, crew, time zone, and current hourly rates.
-          Rates are snapshots for future shifts; they do not reprice history.
+          Set the jobsite boundary, crew, and current hourly rates. The project
+          time zone is automatically determined from its address. Rates are
+          snapshots for future shifts; they do not reprice history.
         </p>
       </header>
 
-      {errorMessage ? (
-        <p
-          role="alert"
-          className="rounded-md border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive"
-        >
-          {errorMessage}
-        </p>
-      ) : null}
       {successMessage ? (
         <p
           role="status"
@@ -448,9 +526,11 @@ export function ProjectSetupForm({
           Site address
           <input
             name="address"
+            required
             maxLength={240}
             placeholder="123 Jobsite Avenue"
             defaultValue={initialProject?.address}
+            onChange={clearDetectedJobsiteLocation}
             className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
@@ -482,6 +562,7 @@ export function ProjectSetupForm({
             pattern="\d{5}(-\d{4})?"
             placeholder="60601"
             defaultValue={initialProject?.usZipCode}
+            onChange={clearDetectedJobsiteLocation}
             className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
@@ -495,6 +576,7 @@ export function ProjectSetupForm({
             pattern="[A-Za-z]{2}"
             placeholder="IL"
             defaultValue={initialProject?.usStateCode}
+            onChange={clearDetectedJobsiteLocation}
             className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm uppercase outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
@@ -502,18 +584,18 @@ export function ProjectSetupForm({
           Project time zone
           <input
             name="timeZone"
-            required
-            placeholder="America/Chicago"
+            readOnly
+            placeholder="Determined from the jobsite address"
             aria-describedby="project-time-zone-help"
-            defaultValue={initialProject?.timeZone}
+            value={timeZone}
             className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           <span
             id="project-time-zone-help"
             className="block text-xs font-normal text-muted-foreground"
           >
-            Confirm the IANA time zone for this jobsite; the state alone does
-            not determine it.
+            Automatically determined from the jobsite address and verified when
+            saving.
           </span>
         </label>
       </section>
@@ -656,6 +738,14 @@ export function ProjectSetupForm({
         />
       </section>
 
+      {errorMessage ? (
+       <p
+         role="alert"
+         className="whitespace-pre-line rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive"
+       >
+         {errorMessage}
+       </p>
+      ) : null}
       <footer className="flex flex-col-reverse justify-between gap-3 sm:flex-row sm:items-center">
         <p className="text-xs text-muted-foreground">
           Project work packages can be managed from settings.

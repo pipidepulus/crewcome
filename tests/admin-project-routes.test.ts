@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   requireCompanyRole: vi.fn(),
   connectMongo: vi.fn(),
+  resolveProjectTimeZone: vi.fn(),
   projectFind: vi.fn(),
   projectCreate: vi.fn(),
   userProfileFindOne: vi.fn(),
@@ -23,6 +24,10 @@ vi.mock("../src/lib/auth", async (importOriginal) => {
 
 vi.mock("../src/lib/connect-mongodb", () => ({
   default: mocks.connectMongo,
+}));
+
+vi.mock("../src/services/jobsite-geocoding", () => ({
+  resolveProjectTimeZone: mocks.resolveProjectTimeZone,
 }));
 
 vi.mock("../src/lib/models/project", () => ({
@@ -62,9 +67,10 @@ const principal = {
 const projectInput = {
   name: "Warehouse",
   code: "WH-01",
+  address: "123 Jobsite Avenue",
   usZipCode: "60601",
   usStateCode: "IL",
-  timeZone: "America/Chicago",
+  timeZone: "Pacific/Honolulu",
   supervisorId: "aaaaaaaaaaaaaaaaaaaaaaaa",
   assignedWorkerIds: ["bbbbbbbbbbbbbbbbbbbbbbbb"],
   geofence: {
@@ -103,6 +109,10 @@ describe("admin project collection route", () => {
     vi.clearAllMocks();
     mocks.requireCompanyRole.mockResolvedValue(principal);
     mocks.connectMongo.mockResolvedValue(undefined);
+    mocks.resolveProjectTimeZone.mockResolvedValue({
+      ok: true,
+      timeZone: "America/Chicago",
+    });
     mocks.withTransaction.mockImplementation((callback) => callback());
     mocks.startSession.mockResolvedValue({
       withTransaction: mocks.withTransaction,
@@ -135,7 +145,7 @@ describe("admin project collection route", () => {
     await expect(response.json()).resolves.toEqual(projects);
   });
 
-  it("creates a project with server-derived company and audit fields", async () => {
+  it("creates a project with server-derived company, time zone, and audit fields", async () => {
     const supervisor = { _id: projectInput.supervisorId };
     const worker = { _id: projectInput.assignedWorkerIds[0] };
     mocks.userProfileFindOne.mockReturnValue(sessionQuery(supervisor));
@@ -169,11 +179,21 @@ describe("admin project collection route", () => {
         createdByAdminId: "clerk_admin_1",
         isDemoSeed: false,
         status: "planning",
+        timeZone: "America/Chicago",
+        timeZoneHistory: [
+          expect.objectContaining({
+            timeZone: "America/Chicago",
+            confirmedByAdminId: principal.userId,
+          }),
+        ],
         supervisorId: projectInput.supervisorId,
         assignedWorkerIds: projectInput.assignedWorkerIds,
       }),
     ]);
     expect(options).toEqual({ session: expect.any(Object) });
+    expect(mocks.resolveProjectTimeZone).toHaveBeenCalledWith(
+      "123 Jobsite Avenue 60601 IL",
+    );
     expect(mocks.userProfileUpdateMany).toHaveBeenCalledWith(
       {
         companyId: "company_1",
@@ -212,6 +232,40 @@ describe("admin project collection route", () => {
     expect(mocks.projectCreate.mock.calls[0][0]).toEqual([
       expect.objectContaining({ address: "123 Jobsite Avenue" }),
     ]);
+  });
+
+  it("rejects project creation without a site address", async () => {
+    const supervisor = { _id: projectInput.supervisorId };
+    mocks.userProfileFindOne.mockReturnValue(sessionQuery(supervisor));
+    mocks.userProfileFind.mockReturnValue(sessionQuery([]));
+    mocks.projectCreate.mockResolvedValue([{ _id: "project_1" }]);
+
+    const response = await POST(
+      requestWithJson("POST", { ...projectInput, address: "" }),
+    );
+
+    expect(response.status).toBe(400);
+    expect(mocks.resolveProjectTimeZone).not.toHaveBeenCalled();
+    expect(mocks.projectCreate).not.toHaveBeenCalled();
+  });
+
+  it("blocks project creation when the jobsite time zone is ambiguous", async () => {
+    const supervisor = { _id: projectInput.supervisorId };
+    mocks.userProfileFindOne.mockReturnValue(sessionQuery(supervisor));
+    mocks.userProfileFind.mockReturnValue(sessionQuery([]));
+    mocks.resolveProjectTimeZone.mockResolvedValue({
+      ok: false,
+      status: 400,
+      error: "Unable to determine a unique time zone for this jobsite.",
+    });
+
+    const response = await POST(requestWithJson("POST", projectInput));
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "Unable to determine a unique time zone for this jobsite.",
+    });
+    expect(mocks.projectCreate).not.toHaveBeenCalled();
   });
 
   it("rejects a supervisor outside the current company", async () => {

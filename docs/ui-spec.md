@@ -36,7 +36,7 @@ access.
 |---|---|
 | `/admin` | **Multi-Project Executive Dashboard**: Active project cards (including `DEMO` badge on the 40,000 SF Warehouse), total approved LH across projects, direct USD labor spend chart (Recharts), and quick-action links. |
 | `/admin/crew` | **Company Crew**: List company admins, supervisors, and workers; pre-register supervisors and workers by verified email, require a catalog trade for workers, and manage role and active status. Pending profiles can be assigned before their first PWA login. |
-| `/admin/projects/new` & `/admin/projects/[id]/settings` | **Project Builder**: Form for project metadata (`address`, `usZipCode`, `usStateCode`), optional Nominatim `Locate on map` lookup with a temporary reference marker, and an **Interactive MapLibre + OpenFreeMap Polygon Editor** (draw outer perimeter & named sub-zones). Shows OpenStreetMap and Esri attribution. Includes a **Single Supervisor selector** (1 supervisor per project), Worker roster multi-select, Work Package CRUD (`unit`, `plannedQuantity`, `targetLH`, `primaryWorkerType`, `subZoneId`), and Direct Hourly Rate matrix (USD/LH). |
+| `/admin/projects/new` & `/admin/projects/[id]/settings` | **Project Builder**: Form for project metadata (`address`, `usZipCode`, `usStateCode`), optional Nominatim `Locate on map` lookup with a temporary reference marker and read-only derived time zone, and an **Interactive MapLibre + OpenFreeMap Polygon Editor** (draw outer perimeter & named sub-zones). Shows OpenStreetMap and Esri attribution. Includes a **Single Supervisor selector** (1 supervisor per project), Worker roster multi-select, Work Package CRUD (`unit`, `plannedQuantity`, `targetLH`, `primaryWorkerType`, `subZoneId`), and Direct Hourly Rate matrix (USD/LH). |
 | `/admin/projects/[id]` | **Project Execution View**: Interactive MapLibre view of site pins, Work Package plan table with native units (actual production quantities are currently unavailable in Admin), Planned vs Actual Direct Cost (USD) breakdown, supervisor attendance approval and allocation, and **Deep AI Audit (`gpt-6-luna`)** trigger button. Other field monitoring is read-only. |
 | `/admin/projects/[id]/quotes` | **Project Price-Research Workspace (Admin Only)**: Select one or more of 16 predefined construction materials and enter a quantity in each material's fixed unit. OpenAI Responses API `web_search` searches public US listings and returns only explicit USD prices tied to sources from the API response; source titles and URLs are shown as clickable links. Research creates a project-scoped, non-binding `MaterialQuote` draft with one result per selected material. The admin reviews and explicitly saves the report. Existing snapshots remain readable, including historical supplier results; no supplier adapters or RFQ actions are active. This MVP does not calculate extended prices or totals, issue supplier quotes, accept quotes, place orders, or manage inventory. |
 | `/admin/exports` | **Report Exports**: Filter across projects and dates, preview normalized JSON/CSV tables (`attendance_summary`, `labor_cost_usd`, `package_productivity`); package rows include planned quantities and currently report actual quantities as `null` with status `not_reported`. Download CSV/JSON (logged in `ReportExportLog`). Outbound export webhooks are out of scope for now. |
@@ -44,11 +44,12 @@ access.
 Price-research snapshots document web-listed results and source links. They are
 not purchase records, supplier-issued quotes, or order confirmations.
 
-The Project Builder detects a proposed time zone from the jobsite location and
-asks the admin to confirm it or select the correct zone. If detection fails,
-show the error and require a zone selection. Changing the zone does not
-automatically recalculate previously recorded work dates, hours, or allocations.
-Changes take effect when confirmed by the admin. See
+The Project Builder requires a site address and displays the time zone derived
+from its geocoded location as read-only. The server independently derives the
+zone when saving and blocks the save if it cannot resolve one unique time zone.
+Admins cannot select or edit the zone. Changing the address may change the
+derived zone; this does not automatically recalculate previously recorded work
+dates, hours, or allocations. See
 [project time zone](data-models.md#project-time-zone).
 
 Rate changes apply to subsequent shifts, not shifts already started. Only an

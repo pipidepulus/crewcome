@@ -14,6 +14,8 @@ import {
   projectConfigurationSchema,
   toWorkerRates,
 } from "../../../../lib/project-validation";
+import { buildJobsiteGeocodeQuery } from "../../../../lib/jobsite-address";
+import { resolveProjectTimeZone } from "../../../../services/jobsite-geocoding";
 
 export async function GET(): Promise<Response> {
   try {
@@ -36,6 +38,21 @@ export async function POST(request: Request): Promise<Response> {
     await connectMongo();
 
     const input = projectConfigurationSchema.parse(await request.json());
+    const timeZoneResult = await resolveProjectTimeZone(
+      buildJobsiteGeocodeQuery(
+        input.address,
+        input.usZipCode,
+        input.usStateCode,
+      ),
+    );
+    if (!timeZoneResult.ok) {
+      return Response.json(
+        { error: timeZoneResult.error },
+        { status: timeZoneResult.status },
+      );
+    }
+    const timeZone = timeZoneResult.timeZone;
+
     const session = await mongoose.startSession();
     try {
       const response = await session.withTransaction(
@@ -114,11 +131,12 @@ export async function POST(request: Request): Promise<Response> {
                 laborRatesUsd,
                 timeZoneHistory: [
                   {
-                    timeZone: input.timeZone,
+                    timeZone,
                     effectiveAt: now,
                     confirmedByAdminId: principal.userId,
                   },
                 ],
+                timeZone,
                 laborRateHistory,
                 createdByAdminId: principal.userId,
               },

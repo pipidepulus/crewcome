@@ -1,7 +1,7 @@
 import { requireCompanyRole } from "../../../../lib/auth";
 import { priceResearchApiError } from "../../../../lib/price-research-api";
 import connectMongo from "../../../../lib/connect-mongodb";
-import { lookupJobsiteAddress } from "../../../../services/jobsite-geocoding";
+import { lookupJobsiteAddressWithTimeZones } from "../../../../services/jobsite-geocoding";
 
 export async function GET(request: Request): Promise<Response> {
   try {
@@ -25,7 +25,7 @@ export async function GET(request: Request): Promise<Response> {
       );
     }
 
-    const result = await lookupJobsiteAddress(query);
+    const result = await lookupJobsiteAddressWithTimeZones(query);
     if (!result.ok) {
       return Response.json(
         { error: result.error },

@@ -35,28 +35,9 @@ const workerTypeSet = new Set<string>(WORKER_TYPES);
 export const projectConfigurationSchema = z.object({
   name: z.string().trim().min(1).max(120),
   code: z.string().trim().min(1).max(32),
-  address: z
-    .string()
-    .trim()
-    .max(240)
-    .optional()
-    .transform((address) => address || undefined),
+  address: z.string().trim().min(1).max(240),
   usZipCode: z.string().regex(/^\d{5}(?:-\d{4})?$/),
   usStateCode: z.string().regex(/^[A-Z]{2}$/),
-  timeZone: z
-    .string()
-    .min(1)
-    .refine((timeZone) => {
-      try {
-        new Intl.DateTimeFormat("en-US", { timeZone });
-        return true;
-      } catch (error) {
-        if (error instanceof RangeError) {
-          return false;
-        }
-        throw error;
-      }
-    }, "Select a valid IANA time zone."),
   supervisorId: profileIdSchema,
   assignedWorkerIds: z
     .array(profileIdSchema)

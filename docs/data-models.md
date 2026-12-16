@@ -86,7 +86,7 @@ export interface ProjectSubZone {
 }
 
 export interface ProjectTimeZoneEntry {
-  timeZone: string;                  // Admin-confirmed IANA time zone
+  timeZone: string;                  // Server-derived IANA time zone
   effectiveAt: Date;                 // Assigned by the server
   confirmedByAdminId: string;
 }
@@ -103,12 +103,12 @@ export interface Project {
   companyId: string;
   name: string;
   code: string;
-  address?: string;                  // Optional jobsite address used for map lookup
+  address?: string;                  // Jobsite address used for map lookup and time-zone derivation
   status: "planning" | "active" | "completed" | "archived";
   isDemoSeed: boolean;               // true for the 40,000 SF Warehouse Demo
   usZipCode: string;                 // US jobsite ZIP code
   usStateCode: string;               // US jobsite state code
-  timeZone: string;                  // Admin-confirmed IANA time zone
+  timeZone: string;                  // Server-derived IANA time zone
   timeZoneHistory: ProjectTimeZoneEntry[];
   supervisorId: string;              // STRICT: Exactly 1 assigned supervisor per project
   assignedWorkerIds: string[];
@@ -400,17 +400,19 @@ server when the queued submission is received.
 
 ## Project time zone
 
-Detect a proposed IANA time zone from the jobsite's geographic location, then
-ask the admin to confirm it or select the correct zone. A state code alone is
-not sufficient because a state can span multiple time zones. If detection
-fails, show the error and require the admin to select a zone instead of
-silently choosing one.
+Require a jobsite address and derive one IANA time zone from its geocoded
+location. The time-zone field is read-only, and a client-submitted value is
+never authoritative. A state code alone is not sufficient because a state can
+span multiple time zones. Block project creation or update when the address
+cannot be geocoded or the location does not resolve to exactly one time zone.
 
-Store the confirmed zone on the project and use its time-zone rules, including
-daylight-saving transitions, when displaying local times and determining
-jobsite-local dates. Each confirmation creates a history entry with the zone,
-confirming admin, and server-assigned effective time; a changed zone takes
-effect at that time. Update the current zone and history atomically.
+Store the server-derived zone on the project and use its time-zone rules,
+including daylight-saving transitions, when displaying local times and
+determining jobsite-local dates. Each derived zone change creates a history
+entry with the zone, acting admin, and server-assigned effective time; it takes
+effect at that time. Update the current zone and history atomically. Changing
+the derived zone does not recalculate previously recorded work dates, hours, or
+allocations.
 
 Select the zone for each attendance interval from the latest history entry
 effective at or before the device-recorded check-in time. The same zone applies

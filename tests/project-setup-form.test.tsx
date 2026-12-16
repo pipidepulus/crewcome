@@ -21,9 +21,10 @@ vi.mock("../src/components/admin/project-geofence-editor", () => ({
 }));
 
 import {
-  buildJobsiteGeocodeQuery,
   ProjectSetupForm,
+  readApiError,
 } from "../src/components/admin/project-setup-form";
+import { buildJobsiteGeocodeQuery } from "../src/lib/jobsite-address";
 
 describe("project setup form", () => {
   const teamProfiles = [
@@ -56,6 +57,38 @@ describe("project setup form", () => {
     },
   );
 
+  it("includes field names and reasons from API validation errors", () => {
+    expect(
+      readApiError({
+        error: "Invalid request",
+        details: [
+          { path: ["usZipCode"], message: "Invalid ZIP code." },
+          {
+            path: ["geofence", "coordinates", 0, 0],
+            message: "Expected a number.",
+          },
+        ],
+      }, true),
+    ).toBe(
+      "Invalid request\n• ZIP code: Invalid ZIP code.\n• Project perimeter (coordinates.0.0): Expected a number.",
+    );
+  });
+
+  it("preserves API errors that do not include validation details", () => {
+    expect(
+      readApiError({ error: "Select a supervisor from your company." }),
+    ).toBe("Select a supervisor from your company.");
+  });
+
+  it("does not expose validation details to other API error callers by default", () => {
+    expect(
+      readApiError({
+        error: "Invalid request",
+        details: [{ path: ["q"], message: "Invalid query." }],
+      }),
+    ).toBe("Invalid request");
+  });
+
   it("collects project details, one supervisor, crew, rates, and a perimeter", () => {
     const markup = renderToStaticMarkup(
       <ProjectSetupForm teamProfiles={teamProfiles} />,
@@ -78,6 +111,20 @@ describe("project setup form", () => {
     expect(markup).toContain("General Laborer");
     expect(markup).toContain("+ Add supervisor / worker");
     expect(markup).toContain("Create project");
+  });
+
+  it("requires a site address and displays the automatically derived time zone read-only", () => {
+    const markup = renderToStaticMarkup(
+      <ProjectSetupForm teamProfiles={teamProfiles} />,
+    );
+
+    const addressInput = markup.match(/<input[^>]*name="address"[^>]*>/)?.[0];
+    const timeZoneInput = markup.match(/<input[^>]*name="timeZone"[^>]*>/)?.[0];
+
+    expect(addressInput).toContain('required=""');
+    expect(timeZoneInput).toContain('readOnly=""');
+    expect(timeZoneInput).not.toContain('required=""');
+    expect(markup).toContain("Automatically determined from the jobsite address");
   });
 
   it("prepopulates existing project settings without changing create mode", () => {

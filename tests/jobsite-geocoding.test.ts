@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   requestGateFindOneAndUpdate: vi.fn(),
   requestGateCreate: vi.fn(),
   ensureGeocodeCacheIndexes: vi.fn(),
+  timeZoneFind: vi.fn(),
 }));
 
 vi.mock("../src/lib/models/geocode-cache", () => ({
@@ -20,7 +21,15 @@ vi.mock("../src/lib/models/geocode-cache", () => ({
   ensureGeocodeCacheIndexes: mocks.ensureGeocodeCacheIndexes,
 }));
 
-import { lookupJobsiteAddress } from "../src/services/jobsite-geocoding";
+vi.mock("geo-tz", () => ({
+  find: mocks.timeZoneFind,
+}));
+
+import {
+  getUniqueJobsiteTimeZone,
+  lookupJobsiteAddress,
+  resolveProjectTimeZone,
+} from "../src/services/jobsite-geocoding";
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -46,6 +55,71 @@ describe("jobsite geocoding service", () => {
     vi.restoreAllMocks();
     vi.useRealTimers();
   });
+
+  it.each([
+    [["America/Chicago"], "America/Chicago"],
+    [["America/Chicago", "America/Indiana/Indianapolis"], null],
+    [[], null],
+  ])(
+    "returns a time zone only when the location resolves unambiguously",
+    (timeZones, expected) => {
+      mocks.timeZoneFind.mockReturnValue(timeZones);
+
+      expect(getUniqueJobsiteTimeZone(41.88, -87.63)).toBe(expected);
+      expect(mocks.timeZoneFind).toHaveBeenCalledWith(41.88, -87.63);
+    },
+  );
+
+  it("resolves a project time zone from the first geocoded jobsite", async () => {
+    mocks.cacheFindOne.mockReturnValue({
+      lean: vi.fn().mockResolvedValue({
+        locations: [
+          {
+            latitude: 41.88,
+            longitude: -87.63,
+            displayName: "123 Jobsite Avenue, Chicago, Illinois",
+          },
+        ],
+      }),
+    });
+    mocks.timeZoneFind.mockReturnValue(["America/Chicago"]);
+
+    await expect(
+      resolveProjectTimeZone("123 Jobsite Avenue 60601 IL"),
+    ).resolves.toEqual({ ok: true, timeZone: "America/Chicago" });
+  });
+
+  it.each([
+    [
+      [],
+      "No jobsite location could be resolved from the provided address.",
+    ],
+    [
+      [
+        {
+          latitude: 41.88,
+          longitude: -87.63,
+          displayName: "123 Jobsite Avenue, Chicago, Illinois",
+        },
+      ],
+      "Unable to determine a unique time zone for this jobsite.",
+    ],
+  ])(
+    "rejects a project location without one unique time zone",
+    async (locations, error) => {
+      mocks.cacheFindOne.mockReturnValue({
+        lean: vi.fn().mockResolvedValue({ locations }),
+      });
+      mocks.timeZoneFind.mockReturnValue([
+        "America/Chicago",
+        "America/Indiana/Indianapolis",
+      ]);
+
+      await expect(
+        resolveProjectTimeZone("123 Jobsite Avenue 60601 IL"),
+      ).resolves.toEqual({ ok: false, status: 400, error });
+    },
+  );
 
   it("uses a fresh cached result without calling Nominatim", async () => {
     const locations = [

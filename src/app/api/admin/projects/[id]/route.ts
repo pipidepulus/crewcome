@@ -20,6 +20,8 @@ import {
   projectSubZonesSchema,
   toWorkerRates,
 } from "../../../../../lib/project-validation";
+import { buildJobsiteGeocodeQuery } from "../../../../../lib/jobsite-address";
+import { resolveProjectTimeZone } from "../../../../../services/jobsite-geocoding";
 import { WORKER_TYPES } from "../../../../../lib/worker-types";
 
 const updateProjectSchema = projectConfigurationSchema.extend({
@@ -42,6 +44,21 @@ export async function PATCH(
     await connectMongo();
 
     const input = updateProjectSchema.parse(await request.json());
+    const timeZoneResult = await resolveProjectTimeZone(
+      buildJobsiteGeocodeQuery(
+        input.address,
+        input.usZipCode,
+        input.usStateCode,
+      ),
+    );
+    if (!timeZoneResult.ok) {
+      return Response.json(
+        { error: timeZoneResult.error },
+        { status: timeZoneResult.status },
+      );
+    }
+    const timeZone = timeZoneResult.timeZone;
+
     const session = await mongoose.startSession();
     try {
       const response = await session.withTransaction(
@@ -162,10 +179,10 @@ export async function PATCH(
             $set: {
               name: input.name,
               code: input.code,
-              ...(input.address ? { address: input.address } : {}),
+              address: input.address,
               usZipCode: input.usZipCode,
               usStateCode: input.usStateCode,
-              timeZone: input.timeZone,
+              timeZone,
               supervisorId,
               assignedWorkerIds: workerIds,
               geofence: input.geofence,
@@ -173,14 +190,13 @@ export async function PATCH(
               subZones: input.subZones,
               laborRatesUsd,
             },
-            ...(!input.address ? { $unset: { address: "" } } : {}),
           };
 
-          if (project.timeZone !== input.timeZone) {
+          if (project.timeZone !== timeZone) {
             update.$push = {
               ...update.$push,
               timeZoneHistory: {
-                timeZone: input.timeZone,
+                timeZone,
                 effectiveAt: now,
                 confirmedByAdminId: access.userId,
               },

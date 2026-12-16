@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   requireProjectAccess: vi.fn(),
   connectMongo: vi.fn(),
+  resolveProjectTimeZone: vi.fn(),
   projectFindOne: vi.fn(),
   projectFindOneAndUpdate: vi.fn(),
   userProfileFindOne: vi.fn(),
@@ -24,6 +25,10 @@ vi.mock("../src/lib/project-access-repository", () => ({
 
 vi.mock("../src/lib/connect-mongodb", () => ({
   default: mocks.connectMongo,
+}));
+
+vi.mock("../src/services/jobsite-geocoding", () => ({
+  resolveProjectTimeZone: mocks.resolveProjectTimeZone,
 }));
 
 vi.mock("../src/lib/models/project", () => ({
@@ -64,6 +69,7 @@ function currentProject() {
     companyId: "company_1",
     name: "Warehouse",
     code: "WH-01",
+    address: "123 Jobsite Avenue",
     usZipCode: "60601",
     usStateCode: "IL",
     timeZone: "America/Chicago",
@@ -101,9 +107,10 @@ function settingsInput(overrides: Record<string, unknown> = {}) {
   return {
     name: "Warehouse Expansion",
     code: "WH-02",
+    address: "123 Jobsite Avenue",
     usZipCode: "60601",
     usStateCode: "IL",
-    timeZone: "America/Denver",
+    timeZone: "Pacific/Honolulu",
     supervisorId,
     assignedWorkerIds: [workerId],
     geofence: currentProject().geofence,
@@ -145,6 +152,10 @@ describe("admin project settings route", () => {
       role: "admin",
     });
     mocks.connectMongo.mockResolvedValue(undefined);
+    mocks.resolveProjectTimeZone.mockResolvedValue({
+      ok: true,
+      timeZone: "America/Denver",
+    });
     mocks.withTransaction.mockImplementation((callback) => callback());
     mocks.startSession.mockResolvedValue({
       withTransaction: mocks.withTransaction,
@@ -193,6 +204,9 @@ describe("admin project settings route", () => {
       _id: "project_1",
       companyId: "company_1",
     });
+    expect(mocks.resolveProjectTimeZone).toHaveBeenCalledWith(
+      "123 Jobsite Avenue 60601 IL",
+    );
     expect(mocks.userProfileFindOne).toHaveBeenCalledWith({
       _id: supervisorId,
       companyId: "company_1",
@@ -260,7 +274,7 @@ describe("admin project settings route", () => {
     });
   });
 
-  it("persists an optional site address when saving project settings", async () => {
+  it("persists the site address when saving project settings", async () => {
     const response = await PATCH(
       settingsRequest(settingsInput({ address: "123 Jobsite Avenue" })),
       { params: Promise.resolve({ id: "project_1" }) },
@@ -269,6 +283,36 @@ describe("admin project settings route", () => {
     expect(response.status).toBe(200);
     const [, update] = mocks.projectFindOneAndUpdate.mock.calls[0];
     expect(update.$set).toHaveProperty("address", "123 Jobsite Avenue");
+  });
+
+  it("rejects project settings without a site address", async () => {
+    const response = await PATCH(
+      settingsRequest(settingsInput({ address: "" })),
+      { params: Promise.resolve({ id: "project_1" }) },
+    );
+
+    expect(response.status).toBe(400);
+    expect(mocks.resolveProjectTimeZone).not.toHaveBeenCalled();
+    expect(mocks.projectFindOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it("blocks project updates when the jobsite time zone is ambiguous", async () => {
+    mocks.resolveProjectTimeZone.mockResolvedValue({
+      ok: false,
+      status: 400,
+      error: "Unable to determine a unique time zone for this jobsite.",
+    });
+
+    const response = await PATCH(
+      settingsRequest(settingsInput()),
+      { params: Promise.resolve({ id: "project_1" }) },
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "Unable to determine a unique time zone for this jobsite.",
+    });
+    expect(mocks.projectFindOneAndUpdate).not.toHaveBeenCalled();
   });
 
   it("rejects team members outside the project company without updating", async () => {
