@@ -6,6 +6,33 @@ export interface ProjectGeofencePolygon extends ProjectPolygon {
   coordinates: ProjectCoordinate[][];
 }
 
+export function getProjectPolygonBounds(
+  polygon: ProjectPolygon,
+): [ProjectCoordinate, ProjectCoordinate] | null {
+  const outerRing = polygon.coordinates[0];
+  if (!outerRing || outerRing.length < 2) return null;
+
+  const points = outerRing.slice(0, -1);
+  if (points.length === 0) return null;
+
+  let west = Number.POSITIVE_INFINITY;
+  let south = Number.POSITIVE_INFINITY;
+  let east = Number.NEGATIVE_INFINITY;
+  let north = Number.NEGATIVE_INFINITY;
+
+  for (const [longitude, latitude] of points) {
+    west = Math.min(west, longitude);
+    south = Math.min(south, latitude);
+    east = Math.max(east, longitude);
+    north = Math.max(north, latitude);
+  }
+
+  return [
+    [west, south],
+    [east, north],
+  ];
+}
+
 export function closeProjectPolygon(
   vertices: readonly ProjectCoordinate[],
 ): ProjectGeofencePolygon | null {

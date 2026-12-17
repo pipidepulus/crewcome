@@ -2,7 +2,14 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { ProjectGeofenceEditor } from "@/components/admin/project-geofence-editor";
+import {
+  ProjectGeofenceEditor,
+  type ProjectGeofenceSubZone,
+} from "@/components/admin/project-geofence-editor";
+import {
+  WorkPackageManager,
+  type AdminWorkPackage,
+} from "@/components/admin/work-package-manager";
 import { buildJobsiteGeocodeQuery } from "@/lib/jobsite-address";
 import {
   CrewMemberForm,
@@ -37,13 +44,38 @@ export interface ProjectSetupProject {
   assignedWorkerIds: string[];
   geofence: ProjectPolygon;
   gpsAccuracyThresholdMeters: number;
-  subZones: Array<{
-    zoneId: string;
-    name: string;
-    geometry: ProjectPolygon;
-  }>;
+  subZones: ProjectGeofenceSubZone[];
   laborRatesUsd: Partial<Record<WorkerType, number>>;
   updatedAt: string;
+}
+
+export type ProjectSetupStep =
+  | "details"
+  | "site"
+  | "crew"
+  | "packages"
+  | "review";
+
+const projectSetupSteps: Array<{
+  id: ProjectSetupStep;
+  label: string;
+}> = [
+  { id: "details", label: "Project details" },
+  { id: "site", label: "Site map & zones" },
+  { id: "crew", label: "Crew & rates" },
+  { id: "packages", label: "Work packages" },
+  { id: "review", label: "Review" },
+];
+
+export function advanceProjectSetupToWorkPackages(
+  projectId: string,
+  setActiveStep: (step: ProjectSetupStep) => void,
+  push: (href: string) => void,
+): void {
+  setActiveStep("packages");
+  push(
+    `/admin/projects/${encodeURIComponent(projectId)}/settings?step=packages`,
+  );
 }
 
 interface JobsiteGeocodeLocation {
@@ -180,9 +212,13 @@ function readUpdatedAt(payload: unknown): string | null {
 export function ProjectSetupForm({
   teamProfiles,
   initialProject,
+  initialWorkPackages = [],
+  initialStep,
 }: {
   teamProfiles: ProjectSetupProfile[];
   initialProject?: ProjectSetupProject;
+  initialWorkPackages?: AdminWorkPackage[];
+  initialStep?: ProjectSetupStep;
 }) {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement | null>(null);
@@ -205,6 +241,13 @@ export function ProjectSetupForm({
   const [geofence, setGeofence] = useState<ProjectPolygon | null>(
     initialProject?.geofence ?? null,
   );
+  const [subZones, setSubZones] = useState<ProjectGeofenceSubZone[]>(
+    initialProject?.subZones ?? [],
+  );
+  const [activeStep, setActiveStep] = useState<ProjectSetupStep>(
+    initialProject && initialStep ? initialStep : "details",
+  );
+  const [mapDraftActive, setMapDraftActive] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
@@ -220,6 +263,7 @@ export function ProjectSetupForm({
   const [expectedUpdatedAt, setExpectedUpdatedAt] = useState(
     initialProject?.updatedAt ?? "",
   );
+  const advanceAfterSaveRef = useRef(false);
   const [availableProfiles, setAvailableProfiles] =
     useState<ProjectSetupProfile[]>(teamProfiles);
   const isEditing = initialProject !== undefined;
@@ -227,6 +271,71 @@ export function ProjectSetupForm({
     ({ role }) => role === "supervisor",
   );
   const workers = availableProfiles.filter(({ role }) => role === "worker");
+  const activeStepIndex = projectSetupSteps.findIndex(
+    ({ id }) => id === activeStep,
+  );
+  const previousStep = projectSetupSteps[activeStepIndex - 1]?.id;
+
+  function navigateToPreviousStep(step: ProjectSetupStep): void {
+    const targetIndex = projectSetupSteps.findIndex(({ id }) => id === step);
+    if (targetIndex < 0 || targetIndex > activeStepIndex) return;
+    setActiveStep(step);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+  }
+
+  function validateStep(step: ProjectSetupStep): boolean {
+    const panel = formRef.current?.querySelector<HTMLElement>(
+      `[data-setup-step="${step}"]`,
+    );
+    const invalidControl = panel?.querySelector<
+      HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+    >("input:invalid, select:invalid, textarea:invalid");
+    if (invalidControl) {
+      setActiveStep(step);
+      setErrorMessage(null);
+      requestAnimationFrame(() => invalidControl.reportValidity());
+      return false;
+    }
+
+    if (step === "site" && mapDraftActive) {
+      setErrorMessage(
+        "Finish or cancel the current map edit before continuing.",
+      );
+      return false;
+    }
+    if (step === "site" && !geofence) {
+      setErrorMessage(
+        "Draw a perimeter with at least three distinct points before continuing.",
+      );
+      return false;
+    }
+    return true;
+  }
+
+  function handleContinue(): void {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    if (!validateStep(activeStep)) return;
+
+    if (activeStep === "details") {
+      setActiveStep("site");
+    } else if (activeStep === "site") {
+      setActiveStep("crew");
+    } else if (activeStep === "crew") {
+      const form = formRef.current;
+      if (!form) {
+        setErrorMessage("The project form is not available.");
+        return;
+      }
+      advanceAfterSaveRef.current = true;
+      form.requestSubmit();
+    } else if (activeStep === "packages") {
+      setActiveStep("review");
+    } else if (initialProject) {
+      router.push(`/admin/projects/${encodeURIComponent(initialProject.id)}`);
+    }
+  }
 
   function toggleWorker(workerId: string): void {
     setAssignedWorkerIds((current) =>
@@ -324,6 +433,11 @@ export function ProjectSetupForm({
     event.preventDefault();
     setErrorMessage(null);
     setSuccessMessage(null);
+    if (activeStep !== "crew") return;
+
+    for (const step of ["details", "site", "crew"] as const) {
+      if (!validateStep(step)) return;
+    }
 
     const formData = new FormData(event.currentTarget);
     const address = String(formData.get("address") ?? "").trim();
@@ -386,7 +500,7 @@ export function ProjectSetupForm({
         geofence,
         gpsAccuracyThresholdMeters:
           initialProject?.gpsAccuracyThresholdMeters ?? 50,
-        subZones: initialProject?.subZones ?? [],
+        subZones,
         laborRatesUsd,
       };
       const response = await fetch(
@@ -419,6 +533,16 @@ export function ProjectSetupForm({
           );
         }
         setExpectedUpdatedAt(updatedAt);
+        const shouldAdvance = advanceAfterSaveRef.current;
+        advanceAfterSaveRef.current = false;
+        if (shouldAdvance) {
+          advanceProjectSetupToWorkPackages(
+            initialProject.id,
+            setActiveStep,
+            (href) => router.push(href),
+          );
+          return;
+        }
         setSuccessMessage("Project settings saved.");
         router.refresh();
         return;
@@ -431,7 +555,9 @@ export function ProjectSetupForm({
       if (typeof projectId !== "string" || projectId.length === 0) {
         throw new Error("The project was created but its ID was not returned.");
       }
-      router.push(`/admin/projects/${encodeURIComponent(projectId)}`);
+      router.push(
+        `/admin/projects/${encodeURIComponent(projectId)}/settings?step=packages`,
+      );
     } catch (cause) {
       setErrorMessage(
         cause instanceof Error
@@ -439,6 +565,7 @@ export function ProjectSetupForm({
           : "Unable to create the project. Please try again.",
       );
     } finally {
+      advanceAfterSaveRef.current = false;
       setSubmitting(false);
     }
   }
@@ -472,12 +599,7 @@ export function ProjectSetupForm({
   }
 
   return (
-    <>
-      <form
-        ref={formRef}
-        className="space-y-6"
-        onSubmit={handleSubmit}
-      >
+    <div className="space-y-6">
       <header className="space-y-2">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
           {isEditing ? "Project settings" : "Project builder"}
@@ -486,12 +608,47 @@ export function ProjectSetupForm({
           {isEditing ? "Project settings" : "New project"}
         </h2>
         <p className="max-w-2xl text-sm text-muted-foreground">
-          Set the jobsite boundary, crew, and current hourly rates. The project
-          time zone is automatically determined from its address. Rates are
-          snapshots for future shifts; they do not reprice history.
+          Complete each step in order to configure the jobsite, map, crew,
+          rates, and work packages.
         </p>
       </header>
 
+      <nav aria-label="Project setup progress">
+        <ol className="grid gap-2 sm:grid-cols-5">
+          {projectSetupSteps.map(({ id, label }, index) => {
+            const isCurrent = id === activeStep;
+            const isAvailable =
+              index <= activeStepIndex && (isEditing || index <= 2);
+            return (
+              <li key={id}>
+                <button
+                  type="button"
+                  aria-current={isCurrent ? "step" : undefined}
+                  disabled={!isAvailable || isCurrent}
+                  onClick={() => navigateToPreviousStep(id)}
+                  className={`flex min-h-11 w-full items-center gap-2 rounded-md border px-3 py-2 text-left text-xs font-semibold ${
+                    isCurrent
+                      ? "border-primary bg-primary/10 text-foreground"
+                      : "border-border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                  }`}
+                >
+                  <span className="grid size-6 shrink-0 place-items-center rounded-full border border-current">
+                    {index + 1}
+                  </span>
+                  <span>{label}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
+
+      <form
+        ref={formRef}
+        noValidate
+        className="space-y-6"
+        onSubmit={handleSubmit}
+      >
       {successMessage ? (
         <p
           role="status"
@@ -501,7 +658,14 @@ export function ProjectSetupForm({
         </p>
       ) : null}
 
-      <section className="grid gap-5 rounded-lg border border-border bg-card p-5 shadow-sm md:grid-cols-2">
+      <section
+        data-setup-step="details"
+        className={
+          activeStep === "details"
+            ? "grid gap-5 rounded-lg border border-border bg-card p-5 shadow-sm md:grid-cols-2"
+            : "hidden"
+        }
+      >
         <label className="space-y-2 text-sm font-medium">
           Project name
           <input
@@ -600,7 +764,12 @@ export function ProjectSetupForm({
         </label>
       </section>
 
-      <section className="grid gap-5 lg:grid-cols-2">
+      <section
+        data-setup-step="crew"
+        className={
+          activeStep === "crew" ? "grid gap-5 lg:grid-cols-2" : "hidden"
+        }
+      >
         <fieldset className="space-y-3 rounded-lg border border-border bg-card p-5 shadow-sm">
           <legend className="flex w-full items-center justify-between gap-3 px-1 text-sm font-semibold">
             <span>Project crew</span>
@@ -728,14 +897,90 @@ export function ProjectSetupForm({
         </fieldset>
       </section>
 
-      <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
+      <section
+        data-setup-step="site"
+        className={
+          activeStep === "site"
+            ? "rounded-lg border border-border bg-card p-5 shadow-sm"
+            : "hidden"
+        }
+      >
         <ProjectGeofenceEditor
           polygon={geofence}
+          subZones={subZones}
           onPolygonChange={setGeofence}
+          onSubZonesChange={setSubZones}
           referenceLocation={referenceLocation}
           onLocateOnMap={handleLocateOnMap}
           isLocating={locating}
+          isActive={activeStep === "site"}
+          onEditingChange={setMapDraftActive}
         />
+      </section>
+
+      <section
+        data-setup-step="review"
+        className={
+          activeStep === "review"
+            ? "space-y-4 rounded-lg border border-border bg-card p-5 shadow-sm"
+            : "hidden"
+        }
+      >
+        <div className="space-y-1">
+          <h3 className="text-lg font-semibold">Review and finish</h3>
+          <p className="text-sm text-muted-foreground">
+            Confirm the saved project setup before returning to its overview.
+          </p>
+        </div>
+        <dl className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-md border border-border p-3">
+            <dt className="text-xs font-medium text-muted-foreground">
+              Project
+            </dt>
+            <dd className="mt-1 text-sm font-semibold">
+              {initialProject?.name ?? "Project details"}
+            </dd>
+          </div>
+          <div className="rounded-md border border-border p-3">
+            <dt className="text-xs font-medium text-muted-foreground">
+              Site perimeter
+            </dt>
+            <dd className="mt-1 text-sm font-semibold">
+              {geofence ? "Configured" : "Not configured"}
+            </dd>
+          </div>
+          <div className="rounded-md border border-border p-3">
+            <dt className="text-xs font-medium text-muted-foreground">
+              Sub-zones
+            </dt>
+            <dd className="mt-1 text-sm font-semibold">{subZones.length}</dd>
+          </div>
+          <div className="rounded-md border border-border p-3">
+            <dt className="text-xs font-medium text-muted-foreground">
+              Supervisor
+            </dt>
+            <dd className="mt-1 text-sm font-semibold">
+              {supervisors.find(({ id }) => id === supervisorId)?.name ??
+                "Not selected"}
+            </dd>
+          </div>
+          <div className="rounded-md border border-border p-3">
+            <dt className="text-xs font-medium text-muted-foreground">
+              Assigned workers
+            </dt>
+            <dd className="mt-1 text-sm font-semibold">
+              {assignedWorkerIds.length}
+            </dd>
+          </div>
+          <div className="rounded-md border border-border p-3">
+            <dt className="text-xs font-medium text-muted-foreground">
+              Work packages
+            </dt>
+            <dd className="mt-1 text-sm font-semibold">
+              {initialWorkPackages.length}
+            </dd>
+          </div>
+        </dl>
       </section>
 
       {errorMessage ? (
@@ -748,23 +993,75 @@ export function ProjectSetupForm({
       ) : null}
       <footer className="flex flex-col-reverse justify-between gap-3 sm:flex-row sm:items-center">
         <p className="text-xs text-muted-foreground">
-          Project work packages can be managed from settings.
+          Step {activeStepIndex + 1} of {projectSetupSteps.length}
         </p>
-        <button
-          type="submit"
-          disabled={submitting || supervisors.length === 0 || !geofence}
-          className="inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {submitting
-            ? isEditing
-              ? "Saving settings…"
-              : "Creating project…"
-            : isEditing
-              ? "Save project settings"
-              : "Create project"}
-        </button>
+        <div className="flex flex-wrap justify-end gap-2">
+          {previousStep ? (
+            <button
+              type="button"
+              onClick={() => navigateToPreviousStep(previousStep)}
+              className="inline-flex min-h-11 items-center justify-center rounded-md border border-input px-5 py-2 text-sm font-semibold hover:bg-muted"
+            >
+              Back
+            </button>
+          ) : null}
+          {activeStep === "details" || activeStep === "site" ? (
+            <button
+              type="button"
+              onClick={handleContinue}
+              className="inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+            >
+              Continue
+            </button>
+          ) : null}
+          {activeStep === "crew" ? (
+            <button
+              type="button"
+              onClick={handleContinue}
+              disabled={submitting}
+              className="inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {submitting
+                ? isEditing
+                  ? "Saving settings…"
+                  : "Creating project…"
+                : isEditing
+                  ? "Save project settings & continue"
+                  : "Create project & continue"}
+            </button>
+          ) : null}
+          {activeStep === "packages" ? (
+            <button
+              type="button"
+              onClick={handleContinue}
+              className="inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+            >
+              Review setup
+            </button>
+          ) : null}
+          {activeStep === "review" ? (
+            <button
+              type="button"
+              onClick={handleContinue}
+              className="inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+            >
+              Finish setup
+            </button>
+          ) : null}
+        </div>
       </footer>
       </form>
+
+      {activeStep === "packages" && initialProject ? (
+        <div data-setup-step="packages">
+          <WorkPackageManager
+            projectId={initialProject.id}
+            workPackages={initialWorkPackages}
+            subZones={subZones.map(({ zoneId, name }) => ({ zoneId, name }))}
+          />
+        </div>
+      ) : null}
+
       {crewDialogOpen ? (
         <div
           role="dialog"
@@ -791,6 +1088,6 @@ export function ProjectSetupForm({
           </div>
         </div>
       ) : null}
-    </>
+    </div>
   );
 }

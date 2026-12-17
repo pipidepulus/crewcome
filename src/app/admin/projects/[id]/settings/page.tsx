@@ -1,9 +1,9 @@
 import { notFound } from "next/navigation";
-import { ProjectSetupForm } from "../../../../../components/admin/project-setup-form";
 import {
-  WorkPackageManager,
-  type AdminWorkPackage,
-} from "../../../../../components/admin/work-package-manager";
+  ProjectSetupForm,
+  type ProjectSetupStep,
+} from "../../../../../components/admin/project-setup-form";
+import type { AdminWorkPackage } from "../../../../../components/admin/work-package-manager";
 import { projectAccessRepository } from "../../../../../lib/project-access-repository";
 import connectMongo from "../../../../../lib/connect-mongodb";
 import { Project } from "../../../../../lib/models/project";
@@ -15,10 +15,20 @@ export const dynamic = "force-dynamic";
 
 export default async function AdminProjectSettingsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const { id } = await params;
+  const [{ id }, query] = await Promise.all([
+    params,
+    searchParams ??
+      Promise.resolve<
+        Record<string, string | string[] | undefined>
+      >({}),
+  ]);
+  const initialStep: ProjectSetupStep =
+    query.step === "packages" ? "packages" : "details";
   const access = await requireProjectAccess(
     id,
     ["admin"],
@@ -119,14 +129,8 @@ export default async function AdminProjectSettingsPage({
           laborRatesUsd: project.laborRatesUsd,
           updatedAt: project.updatedAt.toISOString(),
         }}
-      />
-      <WorkPackageManager
-        projectId={access.projectId}
-        workPackages={managerWorkPackages}
-        subZones={project.subZones.map(({ zoneId, name }) => ({
-          zoneId,
-          name,
-        }))}
+        initialStep={initialStep}
+        initialWorkPackages={managerWorkPackages}
       />
     </div>
   );

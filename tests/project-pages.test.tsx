@@ -211,6 +211,7 @@ describe("project entry pages", () => {
     const markup = renderToStaticMarkup(
       await AdminProjectSettingsPage({
         params: Promise.resolve({ id: "project_1" }),
+        searchParams: Promise.resolve({ step: "packages" }),
       }),
     );
 
@@ -223,6 +224,10 @@ describe("project entry pages", () => {
     expect(markup).toContain("worker@example.com");
     expect(markup).toContain("Inactive Worker");
     expect(markup).toContain("Inactive - remove from this project");
+    expect(markup).toContain('aria-current="step"');
+    expect(markup).toContain(
+      "No work packages have been added to this project.",
+    );
     expect(persistence.projectFindOne).toHaveBeenCalledWith({
       _id: "project_1",
       companyId: "company_1",

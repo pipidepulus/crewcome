@@ -44,14 +44,14 @@ const guides: ManualGuide[] = [
           "Open Crew in the Admin workspace. Add the person's name, email and role; select a trade for a worker. Ask the person to sign up using the same verified email so their account can link to the crew profile. Inactive profiles cannot complete registration.",
       },
       {
-        title: "Create a jobsite",
+        title: "Set up a jobsite in the wizard",
         description:
-          "Create a project and enter its name, code, street address, ZIP code and state. Select Locate on map to find the site and its time zone. Draw the site perimeter, select exactly one supervisor and assign the workers who will use the project. Set the applicable hourly USD labor rates and save.",
+          "Start a project and follow the wizard in order: project details and address; site map, perimeter and optional named sub-zones; one supervisor and assigned workers; hourly USD labor rates; work packages; final review. Use Locate on map to find the site and its time zone. Finish perimeter or sub-zone drawing before continuing. Existing project settings use the same steps, show the saved boundary at its site, and only add points after you choose an edit action.",
       },
       {
         title: "Configure packages and maintain the project",
         description:
-          "Open the project settings to update its details, crew, rates and work packages. For each package, enter its name, unit, planned quantity, target labor hours and activity dates; select a worker type or sub-zone when applicable. Check that the selected unit matches the work before saving.",
+          "Open project settings to resume the same wizard. In Work packages, enter each package's name, unit, planned quantity, target labor hours and activity dates; select a worker type or sub-zone when applicable. Check that the selected unit matches the work, then review and finish setup.",
       },
       {
         title: "Review attendance and labor costs",
@@ -85,7 +85,7 @@ const guides: ManualGuide[] = [
       {
         question: "What if the jobsite cannot be located?",
         answer:
-          "Check the street address, ZIP code and state, then retry Locate on map. Review the resulting position and perimeter before saving; the location and time zone must describe the actual jobsite.",
+          "Check the street address, ZIP code and state, then retry Locate on map. Review the resulting position and perimeter before saving; the location and time zone must describe the actual jobsite. Drag to navigate the map; choose Edit perimeter or Draw sub-zone before clicking to add points.",
       },
       {
         question: "Why is a labor cost unavailable?",

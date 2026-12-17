@@ -8,19 +8,25 @@ vi.mock("next/navigation", () => ({
 vi.mock("../src/components/admin/project-geofence-editor", () => ({
   ProjectGeofenceEditor: ({
     onLocateOnMap,
+    subZones = [],
   }: {
     onLocateOnMap: () => void;
+    subZones?: Array<{ zoneId: string; name: string }>;
   }) => (
     <div>
       <button type="button" onClick={onLocateOnMap}>
         Locate on map
       </button>
       <div role="region" aria-label="Project perimeter drawing map" />
+      {subZones.map(({ zoneId, name }) => (
+        <p key={zoneId}>{name}</p>
+      ))}
     </div>
   ),
 }));
 
 import {
+  advanceProjectSetupToWorkPackages,
   ProjectSetupForm,
   readApiError,
 } from "../src/components/admin/project-setup-form";
@@ -89,6 +95,18 @@ describe("project setup form", () => {
     ).toBe("Invalid request");
   });
 
+  it("advances the local wizard state before routing to work packages", () => {
+    const setStep = vi.fn();
+    const push = vi.fn();
+
+    advanceProjectSetupToWorkPackages("project_1", setStep, push);
+
+    expect(setStep).toHaveBeenCalledWith("packages");
+    expect(push).toHaveBeenCalledWith(
+      "/admin/projects/project_1/settings?step=packages",
+    );
+  });
+
   it("collects project details, one supervisor, crew, rates, and a perimeter", () => {
     const markup = renderToStaticMarkup(
       <ProjectSetupForm teamProfiles={teamProfiles} />,
@@ -110,7 +128,7 @@ describe("project setup form", () => {
     expect(markup).toContain("worker@example.com");
     expect(markup).toContain("General Laborer");
     expect(markup).toContain("+ Add supervisor / worker");
-    expect(markup).toContain("Create project");
+    expect(markup).toContain("Continue");
   });
 
   it("requires a site address and displays the automatically derived time zone read-only", () => {
@@ -131,6 +149,7 @@ describe("project setup form", () => {
     const markup = renderToStaticMarkup(
       <ProjectSetupForm
         teamProfiles={teamProfiles}
+        initialStep="crew"
         initialProject={{
           id: "project_1",
           name: "Warehouse",
@@ -169,5 +188,83 @@ describe("project setup form", () => {
     expect(markup).toContain('value="America/Chicago"');
     expect(markup).toContain('value="24"');
     expect(markup).toContain("Save project settings");
+  });
+
+  it("shows ordered setup steps and opens saved work packages in the wizard", () => {
+    const markup = renderToStaticMarkup(
+      <ProjectSetupForm
+        teamProfiles={teamProfiles}
+        initialStep="packages"
+        initialWorkPackages={[
+          {
+            id: "package_1",
+            name: "Concrete slab",
+            unit: "SF",
+            plannedQuantity: 40000,
+            targetHours: 1600,
+            primaryWorkerType: "concrete_finisher",
+            activityWindowStart: "2026-03-01T00:00:00.000Z",
+            activityWindowEnd: "2026-03-31T00:00:00.000Z",
+            updatedAt: "2026-03-07T12:00:00.000Z",
+          },
+        ]}
+        initialProject={{
+          id: "project_1",
+          name: "Warehouse",
+          code: "WH-01",
+          address: "123 Jobsite Avenue",
+          usZipCode: "60601",
+          usStateCode: "IL",
+          timeZone: "America/Chicago",
+          supervisorId: "aaaaaaaaaaaaaaaaaaaaaaaa",
+          assignedWorkerIds: ["bbbbbbbbbbbbbbbbbbbbbbbb"],
+          geofence: {
+            type: "Polygon",
+            coordinates: [
+              [
+                [-87.63, 41.88],
+                [-87.62, 41.88],
+                [-87.62, 41.89],
+                [-87.63, 41.88],
+              ],
+            ],
+          },
+          gpsAccuracyThresholdMeters: 50,
+          subZones: [
+            {
+              zoneId: "north-slab",
+              name: "North slab",
+              geometry: {
+                type: "Polygon",
+                coordinates: [
+                  [
+                    [-87.63, 41.88],
+                    [-87.62, 41.88],
+                    [-87.62, 41.89],
+                    [-87.63, 41.88],
+                  ],
+                ],
+              },
+            },
+          ],
+          laborRatesUsd: { general_laborer: 24 },
+          updatedAt: "2026-03-07T12:00:00.000Z",
+        }}
+      />,
+    );
+
+    expect(markup).toContain('aria-label="Project setup progress"');
+    expect(markup.indexOf("Project details")).toBeLessThan(
+      markup.indexOf("Site map &amp; zones"),
+    );
+    expect(markup.indexOf("Site map &amp; zones")).toBeLessThan(
+      markup.indexOf("Crew &amp; rates"),
+    );
+    expect(markup.indexOf("Crew &amp; rates")).toBeLessThan(
+      markup.indexOf("Work packages"),
+    );
+    expect(markup).toContain('aria-current="step"');
+    expect(markup).toContain("Concrete slab");
+    expect(markup).toContain("North slab");
   });
 });
