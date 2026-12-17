@@ -25,15 +25,15 @@ Acceptance:
 ### S3 — Reset only TestProject
 User request: "Entonces borra el proyecto Testproject y arrancamos de cero. Implementa el wizard."
 
-Authorized deletion scope from the prior conversation: TestProject and its project-linked records only; retain user profiles and every other project. The exact Atlas database is not present in the URI path or connection code, so do not connect or delete until the target database is identified.
+Authorized deletion scope from the prior conversation: TestProject and its project-linked records only; retain user profiles and every other project. The exact Atlas database is not present in the URI path or connection code, so do not connect or delete until the target database is identified and the user explicitly authorizes which credential/session to use.
 
 Acceptance:
 - Delete only the confirmed TestProject and its project-linked records after the exact database is established.
 - Check: inspect the target and linked records before deletion, then verify the project is absent and unrelated profiles/projects remain.
 
 ## Tasks
-- T1 — S1-S2; implement the guided project wizard and safe site-geometry editing inline; status: verified; risk: item 1 (project perimeter/sub-zones are persisted settings); checks: focused 26/26, full suite 525 passed/7 skipped, typecheck, targeted ESLint, independent S1 recheck; commit: pending.
-- T2 — S3; delete TestProject from the explicitly authorized Atlas database; route: inline; status: blocked (database name is not identifiable from code/config); risk: item 1 (irreversible project data deletion); commit: not started.
+- T1 — S1-S2; implement the guided project wizard and safe site-geometry editing inline; status: done; risk: item 1 (project perimeter/sub-zones are persisted settings); checks: focused 26/26, full suite 525 passed/7 skipped, typecheck, targeted ESLint, independent S1 recheck; commit: `5c545d0837ec7f923a8c3155860ecb171272abf5`.
+- T2 — S3; delete TestProject from the explicitly authorized Atlas database; route: inline; status: blocked (database name is not identifiable from code/config, and no remote credential/session has been authorized); risk: item 1 (irreversible project data deletion); commit: not started.
 
 ## Log
 - L1 — User request: "Entonces borra el proyecto Testproject y arrancamos de cero. Implementa el wizard."
@@ -41,3 +41,4 @@ Acceptance:
 - L3 — The local MongoDB URI identifies an Atlas host but has no database path; the connection code does not set `dbName`. No Atlas connection or deletion occurred.
 - L4 — Independent verification found that saving project settings navigated to `?step=packages` without updating the preserved client-side `activeStep`. Added `advanceProjectSetupToWorkPackages` to update local state before navigation; its regression test failed before the fix and passed afterward.
 - L5 — Added an off-center saved-perimeter bounds test. Focused tests passed (26/26); full suite passed (525, 7 skipped); typecheck and targeted ESLint passed. The independent S1 scratch probe passed and confirmed step-update ordering and URL encoding. No database connection or deletion occurred.
+- L6 — T1 completed in commit `5c545d0837ec7f923a8c3155860ecb171272abf5`. T2 remains blocked pending the exact Atlas database name and explicit authorization for the credential/session to use.
