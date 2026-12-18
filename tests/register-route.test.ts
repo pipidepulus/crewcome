@@ -247,7 +247,7 @@ it.each([
   expect(mocks.claim).toHaveBeenCalledWith("user_1");
 });
 
-it("creates one company and registers both verified admins concurrently", async () => {
+it("allows only one of two concurrent registrations to claim the first admin", async () => {
   const companies: Array<{
     _id: { toString(): string };
     name: string;
@@ -266,6 +266,7 @@ it("creates one company and registers both verified admins concurrently", async 
     "eligible" | "attempted" | "completed" | "revoked" | "missing"
   >();
   const upsertIds: string[] = [];
+  let bootstrapOwner: string | null = null;
   let companyNumber = 0;
   let profileNumber = 0;
   let userNumber = 0;
@@ -334,6 +335,17 @@ it("creates one company and registers both verified admins concurrently", async 
         candidate.role === query.role,
     ),
   );
+  mocks.companyUpdateOne.mockImplementation(async (_filter, update) => {
+    const requestedOwner = update?.$set?.adminBootstrapClerkUserId;
+    if (typeof requestedOwner !== "string") {
+      return { matchedCount: 1 };
+    }
+    if (bootstrapOwner && bootstrapOwner !== requestedOwner) {
+      return { matchedCount: 0 };
+    }
+    bootstrapOwner = requestedOwner;
+    return { matchedCount: 1 };
+  });
   mocks.profileCreate.mockImplementation(async (values) => {
     const createdProfileId = `profile_${++profileNumber}`;
     const created = {
@@ -353,6 +365,13 @@ it("creates one company and registers both verified admins concurrently", async 
     receipts.set(userId, "attempted");
     return "new";
   });
+  mocks.retryAttempted.mockImplementation(async (userId: string) => {
+    if (receipts.get(userId) !== "attempted") {
+      throw new Error("Registration attempt is no longer retryable");
+    }
+    receipts.set(userId, "eligible");
+    return "eligible";
+  });
   mocks.complete.mockImplementation(async (userId: string) => {
     receipts.set(userId, "completed");
   });
@@ -368,25 +387,59 @@ it("creates one company and registers both verified admins concurrently", async 
     POST(new Request("http://localhost/api/register", { method: "POST" })),
   ]);
   const statuses = responses.map((response) => response.status);
+  const adminProfiles = profiles.filter((candidate) => candidate.role === "admin");
 
   expect(companies).toHaveLength(1);
-  expect([...statuses].sort()).toEqual([201, 201]);
-  expect(profiles.filter((candidate) => candidate.role === "admin")).toHaveLength(2);
+  expect([...statuses].sort()).toEqual([201, 403]);
+  expect(adminProfiles).toHaveLength(1);
+  expect(bootstrapOwner).toBe(adminProfiles[0].clerkUserId);
   expect(mocks.companyFindOneAndUpdate).toHaveBeenCalledTimes(2);
   expect(upsertIds[0]).toBe(upsertIds[1]);
 });
 
-it("registers another verified admin when the company already has one", async () => {
+it("denies an unregistered verified email after a company admin already exists", async () => {
   mocks.profileExists.mockResolvedValue(true);
 
   const response = await POST(new Request("http://localhost/api/register", { method: "POST" }));
   const body = await response.json();
 
-  expect(response.status).toBe(201);
-  expect(body).toMatchObject({ role: "admin", companyId, redirectTo: "/admin" });
-  expect(mocks.profileCreate).toHaveBeenCalledWith(
-    expect.objectContaining({ clerkUserId: "user_1", role: "admin", companyId }),
-  );
+  expect(response.status).toBe(403);
+  expect(body).toEqual({
+    error: "The company already has an administrator or setup is in progress. Ask an administrator to register your email first.",
+  });
+  expect(mocks.profileCreate).not.toHaveBeenCalled();
+  expect(mocks.companyUpdateOne).not.toHaveBeenCalled();
+});
+
+it("releases a first-admin reservation when revoked setup has no profile", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  mocks.profileCreate.mockRejectedValue(new Error("Database unavailable"));
+  mocks.getReceiptState.mockResolvedValue("revoked");
+
+  try {
+    const response = await POST(new Request("http://localhost/api/register", { method: "POST" }));
+
+    expect(response.status).toBe(500);
+    expect(mocks.companyUpdateOne).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        _id: companyId,
+        $or: expect.arrayContaining([
+          { adminBootstrapClerkUserId: { $exists: false } },
+          { adminBootstrapClerkUserId: null },
+          { adminBootstrapClerkUserId: "user_1" },
+        ]),
+      }),
+      { $set: { adminBootstrapClerkUserId: "user_1" } },
+    );
+    expect(mocks.companyUpdateOne).toHaveBeenNthCalledWith(
+      2,
+      { adminBootstrapClerkUserId: "user_1" },
+      { $unset: { adminBootstrapClerkUserId: "" } },
+    );
+  } finally {
+    log.mockRestore();
+  }
 });
 
 it("rejects unverified users when another admin exists", async () => {

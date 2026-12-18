@@ -12,6 +12,8 @@ import {
 } from "@/services/registration-provisioning";
 
 const DEMO_COMPANY_NAME = "crewcome demo company";
+const ADMIN_REGISTRATION_CLOSED_MESSAGE =
+  "The company already has an administrator or setup is in progress. Ask an administrator to register your email first.";
 const DEMO_COMPANY_ID = createHash("sha256")
   .update(`crewcome:${DEMO_COMPANY_NAME}`)
   .digest("hex")
@@ -111,6 +113,31 @@ function buildClerkServices(clerkUserId: string) {
       if (existing) {
         return { id: existing._id.toString() };
       }
+      if (role === "admin") {
+        const existingAdmin = await UserProfile.exists({
+          companyId,
+          role: "admin",
+        });
+        if (existingAdmin) {
+          throw new RegistrationDeniedError(ADMIN_REGISTRATION_CLOSED_MESSAGE);
+        }
+
+        const reservation = await Company.updateOne(
+          {
+            _id: companyId,
+            $or: [
+              { adminBootstrapClerkUserId: { $exists: false } },
+              { adminBootstrapClerkUserId: null },
+              { adminBootstrapClerkUserId: registeredClerkUserId },
+            ],
+          },
+          { $set: { adminBootstrapClerkUserId: registeredClerkUserId } },
+        );
+        if (reservation.matchedCount !== 1) {
+          throw new RegistrationDeniedError(ADMIN_REGISTRATION_CLOSED_MESSAGE);
+        }
+      }
+
       const profile = await UserProfile.create({
         clerkUserId: registeredClerkUserId,
         role,
@@ -171,7 +198,13 @@ function buildClerkServices(clerkUserId: string) {
       })
         .select("_id companyId role")
         .lean();
-      if (!profile) return;
+      if (!profile) {
+        await Company.updateOne(
+          { adminBootstrapClerkUserId: registeredClerkUserId },
+          { $unset: { adminBootstrapClerkUserId: "" } },
+        );
+        return;
+      }
 
       if (profile.role === "admin") {
         await UserProfile.deleteOne({
