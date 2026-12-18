@@ -111,6 +111,16 @@ export async function POST(
       };
     });
 
+    if (researchMaterials.every((material) => material.findings.length === 0)) {
+      return NextResponse.json(
+        {
+          error:
+            "No source-verified price findings were found. No research snapshot was saved. Try searching again with fewer materials.",
+        },
+        { status: 502 },
+      );
+    }
+
     const quote = await MaterialQuote.create({
       companyId: access.companyId,
       projectId: access.projectId,

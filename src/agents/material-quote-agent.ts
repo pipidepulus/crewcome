@@ -11,6 +11,9 @@ import {
 } from "./schemas";
 import type { MaterialResearchMaterialId } from "../lib/material-research";
 
+const UNVERIFIED_SOURCE_WARNING =
+  "Some candidate listings were omitted because their source URLs were not returned by web search. Only source-verified findings are included; no unverified prices were retained.";
+
 interface MaterialResearchInput {
   materialId: MaterialResearchMaterialId;
   label: string;
@@ -94,11 +97,24 @@ export function materialQuoteAgent(client?: OpenAIResponsesClient) {
 
     let lastError: unknown = null;
     let retries = 0;
+    let retryFeedback: string | null = null;
     const maxRetries = 1;
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
-        const response = await openAI.generate(aiRequest);
+        const attemptRequest: OpenAIResponsesRequest = retryFeedback
+          ? {
+              ...aiRequest,
+              input: [
+                ...aiRequest.input,
+                {
+                  role: "user",
+                  content: [{ type: "input_text", text: retryFeedback }],
+                },
+              ],
+            }
+          : aiRequest;
+        const response = await openAI.generate(attemptRequest);
         if (response.webSearchUsed !== true) {
           throw new Error("OpenAI response did not complete a web search.");
         }
@@ -117,21 +133,37 @@ export function materialQuoteAgent(client?: OpenAIResponsesClient) {
             source,
           ]),
         );
+        const unverifiedFindingCount = parsed.materials.reduce(
+          (count, material) =>
+            count +
+            material.findings.filter(
+              (finding) => !sourcesByUrl.has(finding.sourceUrl),
+            ).length,
+          0,
+        );
+        if (unverifiedFindingCount > 0 && attempt < maxRetries) {
+          retries = attempt + 1;
+          retryFeedback =
+            "The previous attempt failed source validation because a finding cited a URL that web_search did not return. Perform a fresh web search, use only exact URLs from the current web_search results, and omit any finding whose exact source URL is not returned.";
+          continue;
+        }
+
+        const hasUnverifiedFindings = unverifiedFindingCount > 0;
         const draft: MaterialWebResearchResult = {
           ...parsed,
+          ...(hasUnverifiedFindings
+            ? {
+                summary: UNVERIFIED_SOURCE_WARNING,
+                advisoryFlags: [],
+              }
+            : {}),
           materials: parsed.materials.map((material) => ({
             ...material,
-            findings: material.findings.map((finding) => {
+            findings: material.findings.flatMap((finding) => {
               const source = sourcesByUrl.get(finding.sourceUrl);
-              if (!source) {
-                throw new Error(
-                  `Price finding cites a URL not returned by web search: ${finding.sourceUrl}`,
-                );
-              }
-              return {
-                ...finding,
-                sourceTitle: source.title,
-              };
+              return source
+                ? [{ ...finding, sourceTitle: source.title }]
+                : [];
             }),
           })),
         };

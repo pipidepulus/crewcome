@@ -126,6 +126,9 @@ calls. No supplier-specific credentials or MCP adapters are used.
 - The UI displays each source as a prominent clickable link and advises admins
   to verify current availability, location, and terms at the source. Searches
   are user-triggered; there is no background refresh.
+- Admins can rename a draft or saved report, but cannot edit its research
+  findings, prices, sources, materials, or quantities. Deleting a report
+  requires confirmation and is limited to the current project.
 - The application no longer models or displays retired integration results.
   Existing database records are not deleted or migrated.
 

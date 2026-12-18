@@ -157,11 +157,6 @@ function parseResponseOutput(output: unknown): {
       }
 
       const annotations = parseAnnotations(part.annotations);
-      for (const annotation of annotations) {
-        if (annotation.type === "url_citation") {
-          addSource(sourcesByUrl, annotation);
-        }
-      }
       content.push({
         type: "output_text",
         text: part.text,
@@ -205,14 +200,20 @@ function addSource(
   value: unknown,
 ): void {
   if (!isRecord(value)) return;
-  if (typeof value.url !== "string" || typeof value.title !== "string") return;
+  if (typeof value.url !== "string") return;
   try {
     const url = new URL(value.url);
     if (url.protocol !== "http:" && url.protocol !== "https:") return;
+    sources.set(value.url, {
+      title:
+        typeof value.title === "string" && value.title.trim()
+          ? value.title.trim()
+          : url.hostname,
+      url: value.url,
+    });
   } catch {
     return;
   }
-  sources.set(value.url, { title: value.title, url: value.url });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

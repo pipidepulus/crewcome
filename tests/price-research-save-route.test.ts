@@ -4,6 +4,7 @@ const dependencies = vi.hoisted(() => ({
   requireProjectAccess: vi.fn(),
   connectToDatabase: vi.fn(),
   findMaterialQuote: vi.fn(),
+  deleteMaterialQuote: vi.fn(),
 }));
 
 vi.mock("@/lib/project-auth", () => ({
@@ -19,10 +20,14 @@ vi.mock("@/lib/models/material-quote", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/models/material-quote")>()),
   MaterialQuote: {
     findOne: dependencies.findMaterialQuote,
+    findOneAndDelete: dependencies.deleteMaterialQuote,
   },
 }));
 
-import { PATCH } from "../src/app/api/admin/projects/[id]/quotes/[quoteId]/route";
+import {
+  DELETE,
+  PATCH,
+} from "../src/app/api/admin/projects/[id]/quotes/[quoteId]/route";
 
 const quoteId = "0123456789abcdef01234567";
 const checkedAt = new Date("2026-12-10T12:00:00.000Z");
@@ -76,6 +81,13 @@ function makeRequest(body: unknown) {
   );
 }
 
+function makeDeleteRequest() {
+  return new Request(
+    `http://localhost/api/admin/projects/project-1/quotes/${quoteId}`,
+    { method: "DELETE" },
+  );
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   dependencies.requireProjectAccess.mockResolvedValue({
@@ -121,9 +133,74 @@ test("saves a draft title without accepting client-supplied prices", async () =>
   );
 });
 
+test("renames a saved report without changing its research data", async () => {
+  const quote = makeQuote();
+  quote.status = "saved";
+  const originalResearchMaterials = JSON.stringify(quote.researchMaterials);
+  dependencies.findMaterialQuote.mockReturnValue({
+    exec: vi.fn().mockResolvedValue(quote),
+  });
+
+  const response = await PATCH(
+    makeRequest({
+      title: "Concrete mix — updated title",
+      action: "rename",
+    }),
+    {
+      params: Promise.resolve({ id: "project-1", quoteId }),
+    },
+  );
+  const body = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(quote.title).toBe("Concrete mix — updated title");
+  expect(quote.status).toBe("saved");
+  expect(JSON.stringify(quote.researchMaterials)).toBe(originalResearchMaterials);
+  expect(dependencies.findMaterialQuote).toHaveBeenCalledWith({
+    _id: quoteId,
+    companyId: "company-1",
+    projectId: "project-1",
+  });
+  expect(body.quote.title).toBe("Concrete mix — updated title");
+});
+
+test("renames a draft without saving it or changing its research data", async () => {
+  const quote = makeQuote();
+  const originalResearchMaterials = JSON.stringify(quote.researchMaterials);
+  dependencies.findMaterialQuote.mockReturnValue({
+    exec: vi.fn().mockResolvedValue(quote),
+  });
+
+  const response = await PATCH(
+    makeRequest({
+      title: "Concrete mix — draft title",
+      action: "rename",
+    }),
+    {
+      params: Promise.resolve({ id: "project-1", quoteId }),
+    },
+  );
+  const body = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(quote.title).toBe("Concrete mix — draft title");
+  expect(quote.status).toBe("draft");
+  expect(JSON.stringify(quote.researchMaterials)).toBe(originalResearchMaterials);
+  expect(dependencies.findMaterialQuote).toHaveBeenCalledWith({
+    _id: quoteId,
+    companyId: "company-1",
+    projectId: "project-1",
+  });
+  expect(body.quote.status).toBe("draft");
+});
+
 test("rejects price edits in the save request", async () => {
   const response = await PATCH(
-    makeRequest({ title: "Forged quote", priceUsd: 0.01 }),
+    makeRequest({
+      title: "Forged quote",
+      action: "save",
+      priceUsd: 0.01,
+    }),
     {
       params: Promise.resolve({ id: "project-1", quoteId }),
     },
@@ -131,4 +208,71 @@ test("rejects price edits in the save request", async () => {
 
   expect(response.status).toBe(400);
   expect(dependencies.findMaterialQuote).not.toHaveBeenCalled();
+});
+
+test("preserves the legacy save error for a title-only PATCH failure", async () => {
+  dependencies.findMaterialQuote.mockReturnValue({
+    exec: vi.fn().mockRejectedValue(new Error("database unavailable")),
+  });
+
+  const response = await PATCH(
+    makeRequest({ title: "Concrete mix — December research" }),
+    {
+      params: Promise.resolve({ id: "project-1", quoteId }),
+    },
+  );
+
+  expect(response.status).toBe(500);
+  expect(await response.json()).toEqual({
+    error: "Unable to save the price-research report.",
+  });
+});
+
+test("deletes only the report scoped to the authorized company and project", async () => {
+  dependencies.deleteMaterialQuote.mockReturnValue({
+    exec: vi.fn().mockResolvedValue(makeQuote()),
+  });
+
+  const response = await DELETE(makeDeleteRequest(), {
+    params: Promise.resolve({ id: "project-1", quoteId }),
+  });
+  const body = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(body).toEqual({ deleted: true });
+  expect(dependencies.deleteMaterialQuote).toHaveBeenCalledWith({
+    _id: quoteId,
+    companyId: "company-1",
+    projectId: "project-1",
+  });
+});
+
+test("does not delete a report when project authorization fails", async () => {
+  dependencies.requireProjectAccess.mockRejectedValue(
+    new Error("Project access denied."),
+  );
+
+  const response = await DELETE(makeDeleteRequest(), {
+    params: Promise.resolve({ id: "project-1", quoteId }),
+  });
+
+  expect(response.ok).toBe(false);
+  expect(dependencies.deleteMaterialQuote).not.toHaveBeenCalled();
+});
+
+test("returns not found when no report matches the authorized project scope", async () => {
+  dependencies.deleteMaterialQuote.mockReturnValue({
+    exec: vi.fn().mockResolvedValue(null),
+  });
+
+  const response = await DELETE(makeDeleteRequest(), {
+    params: Promise.resolve({ id: "project-1", quoteId }),
+  });
+
+  expect(response.status).toBe(404);
+  expect(dependencies.deleteMaterialQuote).toHaveBeenCalledWith({
+    _id: quoteId,
+    companyId: "company-1",
+    projectId: "project-1",
+  });
 });

@@ -69,12 +69,15 @@ test("openAIResponsesClient sends the configured model to the direct Responses A
 test("openAIResponsesClient sends required web search and preserves citation sources", async () => {
   const originalKey = process.env.OPENAI_API_KEY;
   const originalFetch = globalThis.fetch;
-  const sources = [
-    {
-      title: "Materials Supplier",
-      url: "https://materials.example/products/concrete",
-    },
-  ];
+  const firstSource = {
+    title: "Materials Supplier",
+    url: "https://materials.example/products/concrete",
+  };
+  const sourceWithoutTitle = {
+    url: "https://unlabeled-supplier.example/listing",
+  };
+  const annotationOnlyUrl = "https://annotation-only.example/page";
+  const sources = [firstSource, sourceWithoutTitle];
   const fetchMock = vi.fn<typeof fetch>(async () =>
     new Response(
       JSON.stringify({
@@ -95,8 +98,12 @@ test("openAIResponsesClient sends required web search and preserves citation sou
                 annotations: [
                   {
                     type: "url_citation",
-                    title: sources[0].title,
-                    url: sources[0].url,
+                        title: firstSource.title,
+                        url: firstSource.url,
+                  },
+                  {
+                        type: "url_citation",
+                        url: annotationOnlyUrl,
                   },
                 ],
               },
@@ -149,13 +156,23 @@ test("openAIResponsesClient sends required web search and preserves citation sou
       max_tool_calls: 16,
     });
     expect(response.webSearchUsed).toBe(true);
-    expect(response.webSearchSources).toEqual(sources);
+    expect(response.webSearchSources).toEqual([
+      firstSource,
+      {
+        title: "unlabeled-supplier.example",
+        url: sourceWithoutTitle.url,
+      },
+    ]);
     expect(response.output).toHaveLength(1);
     expect(response.output[0]?.content[0]?.annotations).toEqual([
       {
         type: "url_citation",
-        title: sources[0].title,
-        url: sources[0].url,
+        title: firstSource.title,
+        url: firstSource.url,
+      },
+      {
+        type: "url_citation",
+        url: annotationOnlyUrl,
       },
     ]);
   } finally {

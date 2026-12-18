@@ -15,11 +15,14 @@ export function PriceResearchWorkspace({ projectId }: { projectId: string }) {
   const [quotes, setQuotes] = useState<MaterialQuoteDto[]>([]);
   const [quote, setQuote] = useState<MaterialQuoteDto | null>(null);
   const [title, setTitle] = useState("Price research");
+  const [reportTitle, setReportTitle] = useState("");
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [selectedQuantities, setSelectedQuantities] = useState<
     Partial<Record<MaterialResearchMaterialId, string>>
   >({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const quotesUrl = `/api/admin/projects/${encodeURIComponent(projectId)}/quotes`;
 
@@ -54,6 +57,7 @@ export function PriceResearchWorkspace({ projectId }: { projectId: string }) {
     event.preventDefault();
     setBusy(true);
     setError(null);
+    setStatusMessage(null);
     try {
       const materials = MATERIAL_RESEARCH_CATALOG.flatMap((material) => {
         const quantityText = selectedQuantities[material.id];
@@ -90,11 +94,12 @@ export function PriceResearchWorkspace({ projectId }: { projectId: string }) {
     if (!quote) return;
     setBusy(true);
     setError(null);
+    setStatusMessage(null);
     try {
       const response = await fetch(`${quotesUrl}/${quote.id}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ title }),
+        body: JSON.stringify({ title: reportTitle }),
       });
       updateQuote(await readQuoteResponse(response));
     } catch (cause) {
@@ -104,9 +109,64 @@ export function PriceResearchWorkspace({ projectId }: { projectId: string }) {
     }
   }
 
+  async function handleRename(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!quote) return;
+    setBusy(true);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const response = await fetch(`${quotesUrl}/${quote.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: reportTitle, action: "rename" }),
+      });
+      updateQuote(await readQuoteResponse(response));
+    } catch (cause) {
+      setError(errorMessage(cause, "Unable to rename the report."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDelete() {
+    if (
+      !quote ||
+      !window.confirm(
+        `Delete "${quote.title}"? This action cannot be undone.`,
+      )
+    ) {
+      return;
+    }
+
+    const deletedQuoteId = quote.id;
+    setBusy(true);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const response = await fetch(`${quotesUrl}/${deletedQuoteId}`, {
+        method: "DELETE",
+      });
+      await readDeleteResponse(response);
+      setQuotes((current) =>
+        current.filter((item) => item.id !== deletedQuoteId),
+      );
+      setQuote((current) =>
+        current?.id === deletedQuoteId ? null : current,
+      );
+      setIsEditingTitle(false);
+      setStatusMessage("Price-research report deleted.");
+    } catch (cause) {
+      setError(errorMessage(cause, "Unable to delete the report."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function updateQuote(updated: MaterialQuoteDto) {
     setQuote(updated);
-    setTitle(updated.title);
+    setReportTitle(updated.title);
+    setIsEditingTitle(false);
     setQuotes((current) => [
       updated,
       ...current.filter((item) => item.id !== updated.id),
@@ -115,7 +175,9 @@ export function PriceResearchWorkspace({ projectId }: { projectId: string }) {
 
   function selectQuote(selected: MaterialQuoteDto) {
     setQuote(selected);
-    setTitle(selected.title);
+    setReportTitle(selected.title);
+    setIsEditingTitle(false);
+    setStatusMessage(null);
     const quantities: Partial<Record<MaterialResearchMaterialId, string>> = {};
     for (const material of selected.researchMaterials ?? []) {
       quantities[material.materialId] = String(material.requestedQuantity);
@@ -237,6 +299,14 @@ export function PriceResearchWorkspace({ projectId }: { projectId: string }) {
           {error}
         </p>
       ) : null}
+      {statusMessage ? (
+        <p
+          role="status"
+          className="rounded-md bg-green-50 p-3 text-sm text-green-800"
+        >
+          {statusMessage}
+        </p>
+      ) : null}
 
       {quotes.length ? (
         <section className="space-y-3">
@@ -246,8 +316,9 @@ export function PriceResearchWorkspace({ projectId }: { projectId: string }) {
               <li key={item.id}>
                 <button
                   type="button"
+                  disabled={busy}
                   onClick={() => selectQuote(item)}
-                  className="w-full rounded-md border border-slate-200 bg-white p-3 text-left hover:border-blue-500"
+                  className="w-full rounded-md border border-slate-200 bg-white p-3 text-left hover:border-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <span className="block font-medium">{item.title}</span>
                   <span className="block text-sm text-slate-600">
@@ -270,10 +341,71 @@ export function PriceResearchWorkspace({ projectId }: { projectId: string }) {
                 {researchScopeDescription(quote)}
               </p>
             </div>
-            <span className="rounded-full bg-slate-100 px-3 py-1 text-sm">
-              {quote.status === "saved" ? "Saved" : "Draft"} · Non-binding
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-slate-100 px-3 py-1 text-sm">
+                {quote.status === "saved" ? "Saved" : "Draft"} · Non-binding
+              </span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setReportTitle(quote.title);
+                  setIsEditingTitle(true);
+                }}
+                className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Edit title
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleDelete}
+                className="rounded-md border border-red-300 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Delete report
+              </button>
+            </div>
           </div>
+          {isEditingTitle ? (
+            <form
+              onSubmit={handleRename}
+              className="flex flex-wrap items-end gap-3 rounded-md border border-slate-200 p-3"
+            >
+              <label className="grid min-w-64 flex-1 gap-1 text-sm font-medium">
+                Report title
+                <input
+                  required
+                  maxLength={120}
+                  value={reportTitle}
+                  onChange={(event) => setReportTitle(event.target.value)}
+                  disabled={busy}
+                  className="rounded-md border border-slate-300 px-3 py-2 font-normal"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={
+                  busy ||
+                  !reportTitle.trim() ||
+                  reportTitle.trim() === quote.title
+                }
+                className="rounded-md bg-blue-700 px-4 py-2 font-medium text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Save title
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setReportTitle(quote.title);
+                  setIsEditingTitle(false);
+                }}
+                className="rounded-md border border-slate-300 px-4 py-2 font-medium hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Cancel
+              </button>
+            </form>
+          ) : null}
           <div className="rounded-md bg-blue-50 p-4 text-sm text-blue-950">
             <h3 className="mb-1 font-semibold">Web research summary</h3>
             <p>{quote.aiSummary}</p>
@@ -328,7 +460,7 @@ export function PriceResearchWorkspace({ projectId }: { projectId: string }) {
                       </ul>
                     ) : (
                       <p className="mt-3 text-sm text-slate-600">
-                        No explicitly listed USD prices were found.
+                        No source-verified price findings are available for this material.
                       </p>
                     )}
                   </article>
@@ -340,7 +472,7 @@ export function PriceResearchWorkspace({ projectId }: { projectId: string }) {
           {quote.status === "draft" ? (
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || !reportTitle.trim()}
               onClick={handleSave}
               className="rounded-md bg-green-700 px-4 py-2 font-medium text-white hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
@@ -382,6 +514,16 @@ async function readQuoteResponse(response: Response): Promise<MaterialQuoteDto> 
     throw new Error("The server returned an invalid price-research report.");
   }
   return parsed.data.quote;
+}
+
+async function readDeleteResponse(response: Response): Promise<void> {
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    throw responseError(payload, "Unable to delete the report.");
+  }
+  if (!isRecord(payload) || payload.deleted !== true) {
+    throw new Error("The server returned an invalid report-deletion response.");
+  }
 }
 
 function responseError(payload: unknown, fallback: string): Error {

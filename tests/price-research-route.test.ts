@@ -185,6 +185,37 @@ test("researches selected catalog materials and creates a non-binding draft", as
   );
 });
 
+test("does not save a report when no source-verified findings remain", async () => {
+  const warning =
+    "Some candidate listings were omitted because their source URLs were not returned by web search. Only source-verified findings are included; no unverified prices were retained.";
+  dependencies.generateResearch.mockResolvedValue({
+    ...researchResult,
+    draft: {
+      ...researchResult.draft,
+      summary: warning,
+      advisoryFlags: [],
+      materials: researchResult.draft.materials.map((material) => ({
+        ...material,
+        findings: [],
+      })),
+    },
+  });
+
+  const response = await POST(
+    makeRequest(validRequestBody()),
+    { params: Promise.resolve({ id: "project-1" }) },
+  );
+  const body = await response.json();
+
+  expect(response.status).toBe(502);
+  expect(body).toEqual({
+    error:
+      "No source-verified price findings were found. No research snapshot was saved. Try searching again with fewer materials.",
+  });
+  expect(dependencies.createMaterialQuote).not.toHaveBeenCalled();
+  expect(dependencies.generateResearch).toHaveBeenCalledOnce();
+});
+
 test("rejects duplicate or unknown materials before starting web research", async () => {
   const response = await POST(
     makeRequest({

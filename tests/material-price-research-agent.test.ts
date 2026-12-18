@@ -109,18 +109,92 @@ test("requires web search and returns only price findings linked to returned sou
   expect(prompt).toContain('"quantity":24');
 });
 
-test("rejects a price citation not returned by the web-search response", async () => {
-  const generate = vi.fn(async () => makeResponse(
-    draft("$165.00 per cubic yard", "https://unrelated.example/price"),
-  ));
-  const agent = materialQuoteAgent({
-    generate: generate as unknown as OpenAIResponsesClient["generate"],
-  });
-
-  await expect(agent.generateResearch({ materials })).rejects.toThrow(
-    /not returned by web search/i,
+test("omits unverified citations while retaining verified findings after retry", async () => {
+  const rejectedUrl = "https://unrelated.example/price";
+  const warning =
+    "Some candidate listings were omitted because their source URLs were not returned by web search. Only source-verified findings are included; no unverified prices were retained.";
+  const responseDraft = {
+    ...draft(),
+    materials: [
+      {
+        materialId: materials[0]!.materialId,
+        findings: [
+          {
+            item: "Ready-mix concrete, 4,000 PSI",
+            priceText: "$165.00 per cubic yard",
+            sourceUrl: source.url,
+          },
+          {
+            item: "Ready-mix concrete, 4,000 PSI",
+            priceText: "$180.00 per cubic yard",
+            sourceUrl: rejectedUrl,
+          },
+        ],
+      },
+    ],
+  };
+  const generate = vi.fn<OpenAIResponsesClient["generate"]>(async () =>
+    makeResponse(responseDraft),
   );
+  const agent = materialQuoteAgent({ generate });
+
+  const result = await agent.generateResearch({ materials });
+
+  expect(result.draft.materials[0]?.findings).toEqual([
+    {
+      item: "Ready-mix concrete, 4,000 PSI",
+      priceText: "$165.00 per cubic yard",
+      sourceTitle: "Materials Supplier",
+      sourceUrl: source.url,
+    },
+  ]);
+  expect(result.draft.summary).toBe(warning);
+  expect(result.draft.advisoryFlags).toEqual([]);
+  expect(JSON.stringify(result.draft)).not.toContain(rejectedUrl);
+  expect(result.retries).toBe(1);
   expect(generate).toHaveBeenCalledTimes(2);
+});
+
+test("returns a warned no-results draft when every citation is unverified", async () => {
+  const rejectedUrl = "https://unrelated.example/price";
+  const warning =
+    "Some candidate listings were omitted because their source URLs were not returned by web search. Only source-verified findings are included; no unverified prices were retained.";
+  const generate = vi.fn<OpenAIResponsesClient["generate"]>(async () =>
+    makeResponse(draft("$165.00 per cubic yard", rejectedUrl)),
+  );
+  const agent = materialQuoteAgent({ generate });
+
+  const result = await agent.generateResearch({ materials });
+
+  expect(result.draft.materials[0]?.findings).toEqual([]);
+  expect(result.draft.summary).toBe(warning);
+  expect(result.draft.advisoryFlags).toEqual([]);
+  expect(JSON.stringify(result.draft)).not.toContain(rejectedUrl);
+  expect(result.retries).toBe(1);
+  expect(generate).toHaveBeenCalledTimes(2);
+});
+
+test("retries an unverified citation with source-validation feedback", async () => {
+  const rejectedUrl = "https://supreme-concrete.com/pages/price-list";
+  const generate = vi.fn<OpenAIResponsesClient["generate"]>(async () =>
+    makeResponse(draft()),
+  )
+    .mockResolvedValueOnce(
+      makeResponse(draft("$165.00 per cubic yard", rejectedUrl)),
+    )
+    .mockResolvedValueOnce(makeResponse(draft()));
+  const agent = materialQuoteAgent({ generate });
+
+  const result = await agent.generateResearch({ materials });
+  const retryRequest = generate.mock.calls[1]?.[0];
+  const retryFeedback =
+    retryRequest?.input.at(-1)?.content[0]?.text ?? "";
+
+  expect(result.draft.materials[0]?.findings[0]?.sourceUrl).toBe(source.url);
+  expect(generate).toHaveBeenCalledTimes(2);
+  expect(retryFeedback).toContain("failed source validation");
+  expect(retryFeedback).toContain("exact URLs from the current web_search results");
+  expect(retryFeedback).not.toContain(rejectedUrl);
 });
 
 test("rejects prices without an explicit USD marker", async () => {
