@@ -4,6 +4,11 @@ import connectMongo from "../../../../lib/connect-mongodb";
 import { priceResearchApiError } from "../../../../lib/price-research-api";
 import { UserProfile } from "../../../../lib/models/user-profile";
 import { serializeCrewProfile } from "../../../../lib/crew-profile";
+import {
+  getCrewInvitationRedirectUrl,
+  logCrewInvitationFailure,
+  sendCrewInvitation,
+} from "../../../../lib/crew-invitations";
 import { WORKER_TYPES } from "../../../../lib/worker-types";
 
 const createCrewProfileSchema = z
@@ -75,7 +80,27 @@ export async function POST(request: Request): Promise<Response> {
       isActive: true,
     });
 
-    return Response.json(serializeCrewProfile(profile), { status: 201 });
+    try {
+      await sendCrewInvitation(input.email, {
+        redirectUrl: getCrewInvitationRedirectUrl(request.url),
+      });
+    } catch (cause) {
+      const profileId = profile._id.toString();
+      logCrewInvitationFailure(profileId, cause);
+      return Response.json(
+        {
+          ...serializeCrewProfile(profile),
+          error:
+            "Crew profile was created, but the invitation email could not be sent. Retry from the crew list.",
+        },
+        { status: 502 },
+      );
+    }
+
+    return Response.json(
+      { ...serializeCrewProfile(profile), invitationSent: true },
+      { status: 201 },
+    );
   } catch (cause) {
     if (isDuplicateEmailError(cause)) {
       return Response.json(

@@ -104,7 +104,8 @@ function RegistrationCompletion() {
       </CardContent>
       <CardFooter>
         <p className="text-xs text-slate-500 mt-2">
-          Requires a verified primary email and configured Clerk + MongoDB credentials.
+          Your primary email must be verified to finish registration. Contact
+          your company administrator if you need help.
         </p>
       </CardFooter>
     </Card>
@@ -129,8 +130,8 @@ function SignUpContent() {
           Create your account
         </h1>
         <p className="text-sm text-slate-600">
-          Create a Clerk account and verify your primary email. Crew members
-          must use the email registered by the company administrator.
+          Create your account and verify your primary email. Crew members must
+          use the email registered by the company administrator.
         </p>
       </div>
       <div className="flex justify-center">

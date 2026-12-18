@@ -32,7 +32,7 @@ export default async function AdminCrewPage() {
         </p>
         <h1 className="text-3xl font-semibold tracking-tight">Crew</h1>
         <p className="max-w-2xl text-sm text-muted-foreground">
-          Register supervisors and workers by email so they can sign in to the field PWA.
+          Register supervisors and workers by email. They will receive an invitation to set up access to the field PWA.
         </p>
       </header>
       <CrewManager initialMembers={initialMembers} />

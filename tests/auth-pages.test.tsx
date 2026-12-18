@@ -137,6 +137,10 @@ describe("authentication pages", () => {
   it("uses Clerk sign-up for new accounts and returns users to registration completion", () => {
     const markup = renderToStaticMarkup(<SignUpPage />);
     expect(markup).toContain("Clerk sign-up; sign-in: /sign-in; redirect: /sign-up");
+    expect(markup).toContain(
+      "Create your account and verify your primary email.",
+    );
+    expect(markup).not.toContain("Create a Clerk account");
     expect(markup).toContain('href="/"');
     expect(markup).toContain("← Back to home");
     expect(markup).toContain("max-w-lg");
@@ -152,7 +156,10 @@ describe("authentication pages", () => {
 
     const markup = renderToStaticMarkup(<SignUpPage />);
     expect(markup).toContain("Complete registration");
-    expect(markup).toContain("verified primary email");
+    expect(markup).toContain(
+      "Your primary email must be verified to finish registration.",
+    );
+    expect(markup).not.toContain("Clerk + MongoDB credentials");
     expect(markup).toContain('href="/"');
     expect(markup).toContain("← Back to home");
   });

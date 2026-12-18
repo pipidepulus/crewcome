@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   requireCompanyRole: vi.fn(),
@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   profileFindOne: vi.fn(),
   profileFindOneAndUpdate: vi.fn(),
   profileCreate: vi.fn(),
+  clerkClient: vi.fn(),
+  createInvitation: vi.fn(),
   projectExists: vi.fn(),
   startSession: vi.fn(),
   withTransaction: vi.fn(),
@@ -24,6 +26,14 @@ vi.mock("../src/lib/auth", async (importOriginal) => {
 vi.mock("../src/lib/connect-mongodb", () => ({
   default: mocks.connectMongo,
 }));
+
+vi.mock("@clerk/nextjs/server", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@clerk/nextjs/server")>();
+  return {
+    ...actual,
+    clerkClient: mocks.clerkClient,
+  };
+});
 
 vi.mock("../src/lib/models/user-profile", () => ({
   UserProfile: {
@@ -53,6 +63,8 @@ vi.mock("mongoose", async (importOriginal) => {
 
 import { GET, POST } from "../src/app/api/admin/crew/route";
 import { PATCH } from "../src/app/api/admin/crew/[id]/route";
+import { POST as sendCrewInvitation } from "../src/app/api/admin/crew/[id]/invitation/route";
+import { getCrewInvitationRedirectUrl } from "../src/lib/crew-invitations";
 
 const principal = {
   userId: "clerk_admin_1",
@@ -92,10 +104,21 @@ function request(method: string, value?: unknown): Request {
 }
 
 describe("admin crew routes", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv("APP_URL", "");
+    vi.stubEnv("RENDER_EXTERNAL_URL", "");
     mocks.requireCompanyRole.mockResolvedValue(principal);
     mocks.connectMongo.mockResolvedValue(undefined);
+    mocks.clerkClient.mockResolvedValue({
+      invitations: { createInvitation: mocks.createInvitation },
+    });
+    mocks.createInvitation.mockResolvedValue({ id: "invitation_1" });
+    mocks.createInvitation.mockResolvedValue({ id: "invitation_1" });
     mocks.withTransaction.mockImplementation((callback) => callback());
     mocks.startSession.mockResolvedValue({
       withTransaction: mocks.withTransaction,
@@ -154,7 +177,48 @@ describe("admin crew routes", () => {
     ]);
   });
 
-  it("creates a supervisor profile with a normalized email and no Clerk account", async () => {
+  it("uses the configured HTTPS app origin for production invitation redirects", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("APP_URL", "https://crewcome.example/");
+
+    expect(
+      getCrewInvitationRedirectUrl("https://untrusted.example/api/admin/crew"),
+    ).toBe("https://crewcome.example/sign-up");
+  });
+
+  it("uses Render's public URL when APP_URL is unset in production", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("APP_URL", "");
+    vi.stubEnv("RENDER_EXTERNAL_URL", "https://crewcome.onrender.com");
+
+    expect(
+      getCrewInvitationRedirectUrl("https://untrusted.example/api/admin/crew"),
+    ).toBe("https://crewcome.onrender.com/sign-up");
+  });
+
+  it("requires a public app URL for production invitation redirects", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("APP_URL", "");
+    vi.stubEnv("RENDER_EXTERNAL_URL", "");
+
+    expect(() =>
+      getCrewInvitationRedirectUrl("https://untrusted.example/api/admin/crew"),
+    ).toThrow(
+      "APP_URL or RENDER_EXTERNAL_URL is required to send crew invitations in production.",
+    );
+  });
+
+  it("requires HTTPS for production invitation redirects", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("APP_URL", "http://crewcome.example");
+    vi.stubEnv("RENDER_EXTERNAL_URL", "");
+
+    expect(() =>
+      getCrewInvitationRedirectUrl("https://untrusted.example/api/admin/crew"),
+    ).toThrow("APP_URL must use HTTPS in production.");
+  });
+
+  it("creates a supervisor profile and emails a Clerk invitation to the normalized address", async () => {
     const createdProfile = profile("supervisor_profile", {
       name: "Sam Supervisor",
       email: "sam@example.com",
@@ -179,11 +243,157 @@ describe("admin crew routes", () => {
       role: "supervisor",
       isActive: true,
     });
+    expect(mocks.createInvitation).toHaveBeenCalledWith({
+      emailAddress: "sam@example.com",
+      notify: true,
+      redirectUrl: "http://localhost/sign-up",
+    });
     await expect(response.json()).resolves.toMatchObject({
       id: "supervisor_profile",
       role: "supervisor",
       hasPwaLogin: false,
+      invitationSent: true,
     });
+  });
+
+  it("keeps a created profile pending and reports a failed invitation email", async () => {
+    const createdProfile = profile("worker_profile", {
+      name: "Riley Worker",
+      email: "worker@example.com",
+      role: "worker",
+      isActive: true,
+      trade: "general_laborer",
+    });
+    mocks.profileCreate.mockResolvedValue(createdProfile);
+    mocks.createInvitation.mockRejectedValue(new Error("Clerk is unavailable."));
+
+    const response = await POST(
+      request("POST", {
+        name: "Riley Worker",
+        email: "worker@example.com",
+        role: "worker",
+        trade: "general_laborer",
+      }),
+    );
+
+    expect(response.status).toBe(502);
+    expect(mocks.profileCreate).toHaveBeenCalledOnce();
+    await expect(response.json()).resolves.toMatchObject({
+      id: "worker_profile",
+      hasPwaLogin: false,
+      error: "Crew profile was created, but the invitation email could not be sent. Retry from the crew list.",
+    });
+  });
+
+  it("rejects client-supplied company and invitation metadata before saving", async () => {
+    const response = await POST(
+      request("POST", {
+        name: "Riley Worker",
+        email: "worker@example.com",
+        role: "worker",
+        trade: "general_laborer",
+        companyId: "another_company",
+        publicMetadata: { role: "admin" },
+      }),
+    );
+
+    expect(response.status).toBe(400);
+    expect(mocks.profileCreate).not.toHaveBeenCalled();
+    expect(mocks.createInvitation).not.toHaveBeenCalled();
+  });
+
+  it("resends a Clerk invitation only for an active, unlinked company profile", async () => {
+    const id = "aaaaaaaaaaaaaaaaaaaaaaaa";
+    mocks.profileFindOne.mockReturnValue(
+      query(
+        profile(id, {
+          companyId: "company_1",
+          name: "Riley Worker",
+          email: "worker@example.com",
+          role: "worker",
+          isActive: true,
+          clerkUserId: null,
+        }),
+      ),
+    );
+
+    const response = await sendCrewInvitation(
+      request("POST"),
+      { params: Promise.resolve({ id }) },
+    );
+
+    expect(response.status).toBe(200);
+    expect(mocks.requireCompanyRole).toHaveBeenCalledWith(["admin"]);
+    expect(mocks.profileFindOne).toHaveBeenCalledWith({
+      _id: id,
+      companyId: "company_1",
+    });
+    expect(mocks.createInvitation).toHaveBeenCalledWith({
+      emailAddress: "worker@example.com",
+      ignoreExisting: true,
+      notify: true,
+      redirectUrl: "http://localhost/sign-up",
+    });
+    await expect(response.json()).resolves.toEqual({
+      message: "Invitation email sent.",
+    });
+  });
+
+  it("reports a resend failure without leaking provider details", async () => {
+    const id = "aaaaaaaaaaaaaaaaaaaaaaaa";
+    mocks.profileFindOne.mockReturnValue(
+      query(
+        profile(id, {
+          companyId: "company_1",
+          email: "worker@example.com",
+          role: "worker",
+          isActive: true,
+          clerkUserId: null,
+        }),
+      ),
+    );
+    mocks.createInvitation.mockRejectedValue(
+      new Error("Provider error for worker@example.com."),
+    );
+
+    const response = await sendCrewInvitation(
+      request("POST"),
+      { params: Promise.resolve({ id }) },
+    );
+
+    expect(response.status).toBe(502);
+    await expect(response.json()).resolves.toEqual({
+      error:
+        "The invitation email could not be sent. The profile remains pending; try again.",
+    });
+  });
+
+  it.each([
+    ["linked", { clerkUserId: "clerk_worker_1" }],
+    ["inactive", { isActive: false }],
+    ["missing email", { email: undefined }],
+  ])("does not send an invitation for a %s profile", async (_label, values) => {
+    const id = "aaaaaaaaaaaaaaaaaaaaaaaa";
+    mocks.profileFindOne.mockReturnValue(
+      query(
+        profile(id, {
+          companyId: "company_1",
+          email: "worker@example.com",
+          role: "worker",
+          isActive: true,
+          clerkUserId: null,
+          ...values,
+        }),
+      ),
+    );
+
+    const response = await sendCrewInvitation(
+      request("POST"),
+      { params: Promise.resolve({ id }) },
+    );
+
+    expect(response.status).toBe(409);
+    expect(mocks.createInvitation).not.toHaveBeenCalled();
   });
 
   it("serializes legacy profiles without name or email", async () => {

@@ -32,11 +32,17 @@ your untracked `.env.local`:
 |---|---|
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Required for Clerk sign-in |
 | `CLERK_SECRET_KEY` | Required for server-side Clerk authentication |
+| `APP_URL` | Optional locally and on Render; set a canonical HTTPS origin for a custom domain or another production host |
 | `MONGODB_URI` | Required for registration and database-backed features |
 | `OPENAI_API_KEY` | Required for AI-assisted workflows, including price research |
 | `AI_MODEL` | Optional; defaults to `gpt-6-luna` |
 | `MONGODB_JOURNAL_URI` | Optional; no active application route uses the separate membership-journal connector |
 | `CRON_SECRET` | Required for the Vercel production-photo cleanup job |
+
+On Render, invitation links use the platform-provided `RENDER_EXTERNAL_URL`
+when `APP_URL` is unset. Set `APP_URL` to the canonical HTTPS origin when using
+a custom domain or another production host. During local development, it can be
+omitted and invitation links use the host serving the app.
 
 **Security:** Every admin can access all company projects and administrative data.
 Self-registration grants that access to eligible users with a verified email who do
@@ -47,12 +53,12 @@ Run the app with `npm run dev`, then open `http://localhost:3000/demo` to view
 the synthetic map. This demo is in-memory only. Registration may create the
 demo company, but does not create or seed a demo project.
 
-To self-register, open `http://localhost:3000/sign-up`, create a Clerk account,
-and verify its primary email. Clerk returns to `/sign-up`; select **Complete
+To self-register, open `http://localhost:3000/sign-up`, create an account, and
+verify its primary email. The app returns to `/sign-up`; select **Complete
 registration** to create the demo company if needed and a MongoDB `UserProfile`
 with the `admin` role. The app creates an eligible registration receipt only
-after verifying the Clerk account and primary email. No Clerk Organization is
-used. After registration, open `/admin`.
+after verifying the account and primary email. No Clerk Organization is used.
+After registration, open `/admin`.
 
 ### Runtime limits
 

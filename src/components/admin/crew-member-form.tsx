@@ -77,11 +77,13 @@ export function CrewMemberForm({
   const [role, setRole] = useState<Exclude<CrewRole, "admin">>("supervisor");
   const [trade, setTrade] = useState<WorkerType | "">("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage(null);
+    setSuccessMessage(null);
 
     if (role === "worker" && !trade) {
       setErrorMessage("Select a trade for this worker.");
@@ -101,13 +103,20 @@ export function CrewMemberForm({
         }),
       });
       const payload: unknown = await response.json();
+      const profile = parseCrewProfile(payload);
       if (!response.ok) {
+        if (profile) {
+          onCreated(profile);
+          setName("");
+          setEmail("");
+          setRole("supervisor");
+          setTrade("");
+        }
         throw new Error(
           readCrewApiError(payload) ?? "Unable to create the crew profile.",
         );
       }
 
-      const profile = parseCrewProfile(payload);
       if (!profile) {
         throw new Error("The crew profile was created but its details were invalid.");
       }
@@ -117,6 +126,7 @@ export function CrewMemberForm({
       setEmail("");
       setRole("supervisor");
       setTrade("");
+      setSuccessMessage(`Invitation email sent to ${profile.email}.`);
     } catch (cause) {
       setErrorMessage(
         cause instanceof Error
@@ -196,6 +206,11 @@ export function CrewMemberForm({
       {errorMessage ? (
         <p role="alert" className="text-sm text-destructive">
           {errorMessage}
+        </p>
+      ) : null}
+      {successMessage ? (
+        <p role="status" className="text-sm text-success">
+          {successMessage}
         </p>
       ) : null}
       <div className="flex flex-wrap gap-2">

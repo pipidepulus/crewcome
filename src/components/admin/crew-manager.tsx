@@ -24,7 +24,11 @@ function CrewMemberRow({
     profile.trade ?? profile.workerType,
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [invitationMessage, setInvitationMessage] = useState<string | null>(
+    null,
+  );
   const [saving, setSaving] = useState(false);
+  const [inviting, setInviting] = useState(false);
 
   async function updateProfile(update: {
     role?: Exclude<CrewRole, "admin">;
@@ -63,6 +67,33 @@ function CrewMemberRow({
       );
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function sendInvitation() {
+    setErrorMessage(null);
+    setInvitationMessage(null);
+    setInviting(true);
+    try {
+      const response = await fetch(
+        `/api/admin/crew/${encodeURIComponent(profile.id)}/invitation`,
+        { method: "POST" },
+      );
+      const payload: unknown = await response.json();
+      if (!response.ok) {
+        throw new Error(
+          readCrewApiError(payload) ?? "Unable to send the invitation email.",
+        );
+      }
+      setInvitationMessage(`Invitation email sent to ${profile.email}.`);
+    } catch (cause) {
+      setErrorMessage(
+        cause instanceof Error
+          ? cause.message
+          : "Unable to send the invitation email. Please try again.",
+      );
+    } finally {
+      setInviting(false);
     }
   }
 
@@ -137,7 +168,7 @@ function CrewMemberRow({
       <td className="space-y-2 px-3 py-3">
         <button
           type="button"
-          disabled={saving}
+          disabled={saving || inviting}
           onClick={() => {
             if (role === "worker" && !trade) {
               setErrorMessage("Select a trade before assigning the worker role.");
@@ -154,15 +185,30 @@ function CrewMemberRow({
         </button>
         <button
           type="button"
-          disabled={saving}
+          disabled={saving || inviting}
           onClick={() => updateProfile({ isActive: !profile.isActive })}
           className="block min-h-9 rounded-md border border-input px-3 text-xs font-semibold hover:bg-muted disabled:opacity-50"
         >
           {profile.isActive ? "Deactivate" : "Reactivate"}
         </button>
+        {profile.isActive && !profile.hasPwaLogin ? (
+          <button
+            type="button"
+            disabled={saving || inviting}
+            onClick={() => void sendInvitation()}
+            className="block min-h-9 rounded-md border border-input px-3 text-xs font-semibold hover:bg-muted disabled:opacity-50"
+          >
+            {inviting ? "Sending…" : "Send invitation"}
+          </button>
+        ) : null}
         {errorMessage ? (
           <p role="alert" className="max-w-48 text-xs text-destructive">
             {errorMessage}
+          </p>
+        ) : null}
+        {invitationMessage ? (
+          <p role="status" className="max-w-48 text-xs text-success">
+            {invitationMessage}
           </p>
         ) : null}
       </td>
@@ -200,7 +246,7 @@ export function CrewManager({
         <div>
           <h2 className="text-lg font-semibold">Company members</h2>
           <p className="text-sm text-muted-foreground">
-            Pending profiles become active after the person signs in with their verified email.
+            An invitation is emailed when a profile is created. Pending profiles can be sent another invitation.
           </p>
         </div>
         <div className="overflow-x-auto rounded-lg border border-border bg-card shadow-sm">

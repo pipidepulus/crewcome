@@ -44,5 +44,6 @@ describe("company crew manager", () => {
     expect(markup).toContain("Pending PWA login");
     expect(markup).toContain("Active");
     expect(markup).toContain("Create crew profile");
+    expect(markup.match(/Send invitation/g)).toHaveLength(1);
   });
 });
