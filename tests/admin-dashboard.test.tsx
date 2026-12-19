@@ -38,24 +38,31 @@ const report: AdminDashboardReport = {
   },
 };
 
-describe("admin executive dashboard", () => {
-  it("shows portfolio metrics, project filters, and honest unavailable costs", () => {
+describe("admin project portfolio", () => {
+  it("shows the project list without the executive metrics and cost chart", () => {
     const markup = renderToStaticMarkup(
       <AdminDashboard reports={[report]} />,
     );
 
-    expect(markup).toContain("Active projects");
-    expect(markup).toContain("Approved labor hours");
-    expect(markup).toContain("125.50");
-    expect(markup).toContain("Actual labor cost");
-    expect(markup).toContain("Historical shift rates unavailable");
-    expect(markup).toContain("Planned vs. actual cost");
     expect(markup).toContain("Project portfolio");
+    expect(markup).toContain("Status");
+    expect(markup).toContain("Approved LH");
+    expect(markup).toContain("Planned cost");
+    expect(markup).toContain("Actual cost");
+    expect(markup).toContain("7-day cost change");
+    expect(markup).toContain("125.50");
+    expect(markup).toContain("Historical shift rates unavailable");
     expect(markup).toContain("Warehouse");
     expect(markup).toContain("WH-01");
     expect(markup).toContain("Demo");
+    expect(markup).toContain('href="/admin/projects/project_1"');
     expect(markup).toContain('aria-label="Search projects"');
     expect(markup).toContain('aria-label="Filter projects by status"');
+    expect(markup).not.toContain("Executive overview");
+    expect(markup).not.toContain("Company performance metrics");
+    expect(markup).not.toContain("Planned vs. actual cost");
+    expect(markup).not.toContain("Active projects");
+    expect(markup).not.toContain("Actual labor cost");
   });
 
   it("provides a project setup action when the company has no projects", () => {
