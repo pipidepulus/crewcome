@@ -97,6 +97,21 @@ describe("synthetic demo executive dashboard", () => {
     }
   });
 
+  it("aligns currency symbols and values in the Materials spent column", () => {
+    const section = getSectionMarkup(
+      renderToStaticMarkup(DemoPage()),
+      "work-package-progress-heading",
+    );
+    const alignedAmounts = section.match(
+      /class="ml-auto grid w-20 grid-cols-\[auto_minmax\(0,1fr\)\] gap-1 whitespace-nowrap"/g,
+    );
+
+    expect(alignedAmounts).toHaveLength(syntheticDemo.workPackages.length + 1);
+    expect(section).toContain(
+      '<span class="ml-auto grid w-20 grid-cols-[auto_minmax(0,1fr)] gap-1 whitespace-nowrap"><span>$</span><span class="text-right">216,000</span></span>',
+    );
+  });
+
   it("shows the latest fixture day's individual shifts and GPS review states", () => {
     const markup = renderToStaticMarkup(DemoPage());
     const latestCrewIds = [

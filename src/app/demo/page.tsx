@@ -23,6 +23,31 @@ const currencyFormatter = new Intl.NumberFormat("en-US", {
   minimumFractionDigits: 0,
   maximumFractionDigits: 2,
 });
+
+function CurrencyAmount({ value }: { value: number }) {
+  const parts = currencyFormatter.formatToParts(value);
+  const currencyIndex = parts.findIndex((part) => part.type === "currency");
+  if (currencyIndex === -1) {
+    throw new Error("USD currency formatter did not return a currency symbol.");
+  }
+
+  const currencyPrefix = parts
+    .slice(0, currencyIndex + 1)
+    .map((part) => part.value)
+    .join("");
+  const amount = parts
+    .slice(currencyIndex + 1)
+    .map((part) => part.value)
+    .join("");
+
+  return (
+    <span className="ml-auto grid w-20 grid-cols-[auto_minmax(0,1fr)] gap-1 whitespace-nowrap">
+      <span>{currencyPrefix}</span>
+      <span className="text-right">{amount}</span>
+    </span>
+  );
+}
+
 const rateFormatter = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",
@@ -311,9 +336,9 @@ export default function DemoPage() {
                             : ` × ${rateFormatter.format(workPackage.material.unitPriceUsd)}/${workPackage.material.unit}`}
                         </p>
                         <p className="whitespace-nowrap text-right text-xs font-semibold tabular-nums text-slate-700">
-                          {currencyFormatter.format(
-                            workPackage.materialsSpentUsd,
-                          )}
+                          <CurrencyAmount
+                            value={workPackage.materialsSpentUsd}
+                          />
                         </p>
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums">
@@ -343,9 +368,9 @@ export default function DemoPage() {
                     </p>
                   </td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums">
-                    {currencyFormatter.format(
-                      dashboard.workPackageTotals.materialsSpentUsd,
-                    )}
+                    <CurrencyAmount
+                      value={dashboard.workPackageTotals.materialsSpentUsd}
+                    />
                   </td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-right font-bold tabular-nums">
                     {currencyFormatter.format(
