@@ -25,25 +25,9 @@ const currencyFormatter = new Intl.NumberFormat("en-US", {
 });
 
 function CurrencyAmount({ value }: { value: number }) {
-  const parts = currencyFormatter.formatToParts(value);
-  const currencyIndex = parts.findIndex((part) => part.type === "currency");
-  if (currencyIndex === -1) {
-    throw new Error("USD currency formatter did not return a currency symbol.");
-  }
-
-  const currencyPrefix = parts
-    .slice(0, currencyIndex + 1)
-    .map((part) => part.value)
-    .join("");
-  const amount = parts
-    .slice(currencyIndex + 1)
-    .map((part) => part.value)
-    .join("");
-
   return (
-    <span className="ml-auto grid w-20 grid-cols-[auto_minmax(0,1fr)] gap-1 whitespace-nowrap">
-      <span>{currencyPrefix}</span>
-      <span className="text-right">{amount}</span>
+    <span className="ml-auto block w-20 whitespace-nowrap text-left">
+      {currencyFormatter.format(value)}
     </span>
   );
 }
@@ -322,26 +306,28 @@ export default function DemoPage() {
                           /hr blended
                         </p>
                       </td>
-                      <td className="align-top px-3 py-2.5">
-                        <p className="min-h-10 break-words font-medium leading-5">
-                          {workPackage.material.description}
-                        </p>
-                        <p className="break-words text-xs tabular-nums text-slate-600">
-                          {quantityFormatter.format(
-                            workPackage.material.quantityUsed,
-                          )}{" "}
-                          {workPackage.material.unit} used
-                          {workPackage.material.quantityUsed === 0
-                            ? " · Not started"
-                            : ` × ${rateFormatter.format(workPackage.material.unitPriceUsd)}/${workPackage.material.unit}`}
-                        </p>
-                        <p className="whitespace-nowrap text-right text-xs font-semibold tabular-nums text-slate-700">
+                      <td className="relative px-3 py-2.5">
+                        <div className="lg:pr-20">
+                          <p className="min-h-10 break-words font-medium leading-5">
+                            {workPackage.material.description}
+                          </p>
+                          <p className="break-words text-xs tabular-nums text-slate-600">
+                            {quantityFormatter.format(
+                              workPackage.material.quantityUsed,
+                            )}{" "}
+                            {workPackage.material.unit} used
+                            {workPackage.material.quantityUsed === 0
+                              ? " · Not started"
+                              : ` × ${rateFormatter.format(workPackage.material.unitPriceUsd)}/${workPackage.material.unit}`}
+                          </p>
+                        </div>
+                        <p className="mt-1 whitespace-nowrap text-xs font-semibold tabular-nums text-slate-700 lg:absolute lg:right-3 lg:top-1/2 lg:mt-0 lg:w-20 lg:-translate-y-1/2">
                           <CurrencyAmount
                             value={workPackage.materialsSpentUsd}
                           />
                         </p>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums">
+                      <td className="whitespace-nowrap px-3 py-2.5 align-middle text-right font-semibold tabular-nums">
                         {currencyFormatter.format(workPackage.directCostUsd)}
                       </td>
                     </tr>

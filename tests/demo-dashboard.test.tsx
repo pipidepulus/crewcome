@@ -80,35 +80,38 @@ describe("synthetic demo executive dashboard", () => {
     expect(markup).toContain("$3,476");
   });
 
-  it("keeps material amounts aligned when descriptions wrap", () => {
+  it("centers material amounts at the same height as each row total", () => {
     const section = getSectionMarkup(
       renderToStaticMarkup(DemoPage()),
       "work-package-progress-heading",
     );
     const materialCells = section.match(
-      /<td class="align-top px-3 py-2\.5">[\s\S]*?<\/td>/g,
+      /<td class="relative px-3 py-2\.5">/g,
+    );
+    const centeredAmounts = section.match(
+      /class="mt-1 whitespace-nowrap text-xs font-semibold tabular-nums text-slate-700 lg:absolute lg:right-3 lg:top-1\/2 lg:mt-0 lg:w-20 lg:-translate-y-1\/2"/g,
+    );
+    const centeredTotals = section.match(
+      /<td class="whitespace-nowrap px-3 py-2\.5 align-middle text-right font-semibold tabular-nums">/g,
     );
 
     expect(materialCells).toHaveLength(syntheticDemo.workPackages.length);
-    for (const cell of materialCells ?? []) {
-      expect(cell).toContain(
-        '<p class="min-h-10 break-words font-medium leading-5">',
-      );
-    }
+    expect(centeredAmounts).toHaveLength(syntheticDemo.workPackages.length);
+    expect(centeredTotals).toHaveLength(syntheticDemo.workPackages.length);
   });
 
-  it("aligns currency symbols and values in the Materials spent column", () => {
+  it("left-aligns complete currency amounts in the Materials spent column", () => {
     const section = getSectionMarkup(
       renderToStaticMarkup(DemoPage()),
       "work-package-progress-heading",
     );
     const alignedAmounts = section.match(
-      /class="ml-auto grid w-20 grid-cols-\[auto_minmax\(0,1fr\)\] gap-1 whitespace-nowrap"/g,
+      /class="ml-auto block w-20 whitespace-nowrap text-left"/g,
     );
 
     expect(alignedAmounts).toHaveLength(syntheticDemo.workPackages.length + 1);
     expect(section).toContain(
-      '<span class="ml-auto grid w-20 grid-cols-[auto_minmax(0,1fr)] gap-1 whitespace-nowrap"><span>$</span><span class="text-right">216,000</span></span>',
+      '<span class="ml-auto block w-20 whitespace-nowrap text-left">$216,000</span>',
     );
   });
 
