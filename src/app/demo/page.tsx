@@ -26,7 +26,7 @@ const currencyFormatter = new Intl.NumberFormat("en-US", {
 
 function CurrencyAmount({ value }: { value: number }) {
   return (
-    <span className="ml-auto block w-20 whitespace-nowrap text-left">
+    <span className="ml-auto block w-20 whitespace-nowrap text-right">
       {currencyFormatter.format(value)}
     </span>
   );

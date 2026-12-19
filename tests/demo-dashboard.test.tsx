@@ -100,18 +100,18 @@ describe("synthetic demo executive dashboard", () => {
     expect(centeredTotals).toHaveLength(syntheticDemo.workPackages.length);
   });
 
-  it("left-aligns complete currency amounts in the Materials spent column", () => {
+  it("right-aligns complete currency amounts in the Materials spent column", () => {
     const section = getSectionMarkup(
       renderToStaticMarkup(DemoPage()),
       "work-package-progress-heading",
     );
     const alignedAmounts = section.match(
-      /class="ml-auto block w-20 whitespace-nowrap text-left"/g,
+      /class="ml-auto block w-20 whitespace-nowrap text-right"/g,
     );
 
     expect(alignedAmounts).toHaveLength(syntheticDemo.workPackages.length + 1);
     expect(section).toContain(
-      '<span class="ml-auto block w-20 whitespace-nowrap text-left">$216,000</span>',
+      '<span class="ml-auto block w-20 whitespace-nowrap text-right">$216,000</span>',
     );
   });
 
