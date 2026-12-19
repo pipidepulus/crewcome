@@ -14,7 +14,7 @@ describe("public landing page", () => {
       "admins see labor cost and package progress",
     );
     expect(markup).toContain('href="#how-it-works"');
-    expect(markup).toContain('href="#contact-sales"');
+    expect(markup).not.toContain('href="#contact-sales"');
     expect(markup).toContain("Admins");
     expect(markup).toContain("Supervisors");
     expect(markup).toContain("Workers");
@@ -23,7 +23,7 @@ describe("public landing page", () => {
     expect(markup).toContain("<footer");
   });
 
-  it("preserves honest account, sign-in, contact, and manual entry paths", () => {
+  it("preserves account, sign-in, and manual entry paths without an inquiry form", () => {
     const markup = renderToStaticMarkup(<Home />);
 
     expect(markup).toContain('href="/sign-in"');
@@ -32,9 +32,11 @@ describe("public landing page", () => {
     expect(markup).not.toContain("Register your company");
     expect(markup).toContain("existing company");
     expect(markup).toContain("primary email is verified");
-    expect(markup).toContain("Contact sales");
-    expect(markup).toContain("Send inquiry");
-    expect(markup).toContain("This form does not send or store your details.");
+    expect(markup).not.toContain('id="contact-sales"');
+    expect(markup).not.toContain("Contact sales");
+    expect(markup).not.toContain("Send inquiry");
+    expect(markup).not.toContain("Inquiry preview");
+    expect(markup).not.toContain("This form does not send or store your details.");
     expect(markup).toContain('href="/manual"');
   });
 });

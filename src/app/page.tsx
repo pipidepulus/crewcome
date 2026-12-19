@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { SalesContact } from "@/components/sales-contact";
 
 const workflowSteps = [
   {
@@ -109,12 +108,6 @@ export default function Home() {
                   className="inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground hover:opacity-90"
                 >
                   Create an admin account
-                </Link>
-                <Link
-                  href="#contact-sales"
-                  className="inline-flex min-h-11 items-center justify-center rounded-md border border-border bg-card px-5 py-3 text-sm font-semibold hover:bg-muted"
-                >
-                  Contact sales
                 </Link>
               </div>
 
@@ -266,9 +259,6 @@ export default function Home() {
           </div>
         </section>
 
-        <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-18 lg:px-8">
-          <SalesContact />
-        </section>
       </main>
 
       <footer className="border-t border-border bg-card">

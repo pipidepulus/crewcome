@@ -10,15 +10,13 @@ Clerk authenticates identity; role guards use MongoDB `UserProfile.role`.
 The public landing page acts as a sales funnel as well as an entry point for
 the existing company. It presents crewcome's construction operations value,
 shows benefits for admins, supervisors, and workers, and provides calls to
-action to contact sales, sign in, and self-register. Use a responsive layout
+action to sign in and self-register. Do not include a sales contact form until
+a contact service is connected. Use a responsive layout
 with a header, a concise hero section, role-oriented benefits, and a footer
 link to the manual.
 
 Make the primary registration path clear: verified self-registrations join the
 existing company as admins and do not create a separate customer workspace.
-The current sales contact form is a local-only UI preview; until a contact
-service is connected, clearly state that it does not send or store submitted
-details.
 
 Self-registration creates an application profile in the single company after
 Clerk verifies the user's primary email. The profile stores `role: "admin"` in
