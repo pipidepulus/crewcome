@@ -31,7 +31,18 @@ describe("synthetic demo executive dashboard", () => {
     expect(markup).toContain("Synthetic Demo");
     expect(markup).toContain('href="/sign-up"');
     expect(markup).toContain("Get started");
-    expect(markup).toContain("not connected to MongoDB");
+    expect(markup).toContain("All figures are synthetic fixture data.");
+    expect(markup).not.toContain("not connected to MongoDB");
+  });
+
+  it("aligns KPI values when labels wrap onto multiple lines", () => {
+    const markup = renderToStaticMarkup(DemoPage());
+
+    expect(
+      markup.match(
+        /<h2 class="min-h-10 text-sm font-medium leading-5 text-slate-600">/g,
+      ),
+    ).toHaveLength(5);
   });
 
   it("shows package-count progress and keeps all eight production units distinct", () => {

@@ -70,7 +70,9 @@ function MetricCard({
 }) {
   return (
     <article className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
-      <h2 className="text-sm font-medium text-slate-600">{label}</h2>
+      <h2 className="min-h-10 text-sm font-medium leading-5 text-slate-600">
+        {label}
+      </h2>
       <p className="mt-2 text-2xl font-bold tracking-tight text-slate-950">
         {value}
       </p>
@@ -121,8 +123,7 @@ export default function DemoPage() {
           </h1>
           <p className="max-w-3xl text-base leading-7 text-slate-700">
             Interactive map and executive snapshot for an illustrative
-            construction site. All figures are synthetic fixture data and are
-            not connected to MongoDB.
+            construction site. All figures are synthetic fixture data.
           </p>
           <p className="text-sm text-slate-600">
             Snapshot: {snapshotDateLabel} · {syntheticDemo.timeZone} · synthetic
