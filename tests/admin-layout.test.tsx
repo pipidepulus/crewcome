@@ -58,12 +58,12 @@ describe("admin role boundary", () => {
     },
   );
 
-  it("passes the verified admin profile identity to the workspace shell", async () => {
+  it("uses the admin email as the workspace label instead of the Clerk user ID", async () => {
     mocks.requireCompanyRole.mockResolvedValue({
       role: "admin",
       companyId: "company_1",
-      userId: "clerk_user_1",
-      name: "Riley Admin",
+      userId: "user_3NUE123456789",
+      name: "user_3NUE123456789",
       email: "riley@example.com",
     });
     mocks.projectFind.mockReturnValue({
@@ -79,7 +79,7 @@ describe("admin role boundary", () => {
     expect(layout).toMatchObject({
       props: {
         identity: {
-          name: "Riley Admin",
+          name: "riley@example.com",
           email: "riley@example.com",
           role: "Admin",
         },
