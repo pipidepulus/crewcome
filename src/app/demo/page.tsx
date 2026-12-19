@@ -297,8 +297,8 @@ export default function DemoPage() {
                           /hr blended
                         </p>
                       </td>
-                      <td className="px-3 py-2.5">
-                        <p className="break-words font-medium leading-5">
+                      <td className="align-top px-3 py-2.5">
+                        <p className="min-h-10 break-words font-medium leading-5">
                           {workPackage.material.description}
                         </p>
                         <p className="break-words text-xs tabular-nums text-slate-600">

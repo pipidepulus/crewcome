@@ -80,6 +80,23 @@ describe("synthetic demo executive dashboard", () => {
     expect(markup).toContain("$3,476");
   });
 
+  it("keeps material amounts aligned when descriptions wrap", () => {
+    const section = getSectionMarkup(
+      renderToStaticMarkup(DemoPage()),
+      "work-package-progress-heading",
+    );
+    const materialCells = section.match(
+      /<td class="align-top px-3 py-2\.5">[\s\S]*?<\/td>/g,
+    );
+
+    expect(materialCells).toHaveLength(syntheticDemo.workPackages.length);
+    for (const cell of materialCells ?? []) {
+      expect(cell).toContain(
+        '<p class="min-h-10 break-words font-medium leading-5">',
+      );
+    }
+  });
+
   it("shows the latest fixture day's individual shifts and GPS review states", () => {
     const markup = renderToStaticMarkup(DemoPage());
     const latestCrewIds = [
