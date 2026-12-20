@@ -129,8 +129,8 @@ describe("authentication pages", () => {
     expect(markup).toContain("Clerk sign-in; registration: /sign-up");
     expect(markup).toContain("transferable: false");
     expect(markup).toContain("redirect: /access");
-    expect(markup).toContain('href="/"');
-    expect(markup).toContain("← Back to home");
+    expect(markup).not.toContain('href="/"');
+    expect(markup).not.toContain("← Back to home");
     expect(markup).toContain("max-w-lg");
   });
 
@@ -141,8 +141,8 @@ describe("authentication pages", () => {
       "Create your account and verify your primary email.",
     );
     expect(markup).not.toContain("Create a Clerk account");
-    expect(markup).toContain('href="/"');
-    expect(markup).toContain("← Back to home");
+    expect(markup).not.toContain('href="/"');
+    expect(markup).not.toContain("← Back to home");
     expect(markup).toContain("max-w-lg");
     expect(markup).not.toContain("rounded-xl border border-input");
   });
@@ -160,8 +160,20 @@ describe("authentication pages", () => {
       "Your primary email must be verified to finish registration.",
     );
     expect(markup).not.toContain("Clerk + MongoDB credentials");
-    expect(markup).toContain('href="/"');
-    expect(markup).toContain("← Back to home");
+    expect(markup).not.toContain('href="/"');
+    expect(markup).not.toContain("← Back to home");
+  });
+
+  it("does not offer a home link while the account is loading", () => {
+    clerkMocks.useUser.mockReturnValue({
+      isLoaded: false,
+      isSignedIn: false,
+      user: null,
+    });
+
+    const markup = renderToStaticMarkup(<SignUpPage />);
+    expect(markup).toContain("Loading account...");
+    expect(markup).not.toContain('href="/"');
   });
 
   it("does not use a structural CSS selector for Clerk branding", () => {
