@@ -50,7 +50,7 @@ if (mongoTestUri) {
   }
 }
 
-describe.skipIf(!mongoTestUri)("first-admin MongoDB concurrency", () => {
+describe.skipIf(!mongoTestUri)("multiple-admin MongoDB registration", () => {
   let companyId = "";
   let receiptConnection: Awaited<ReturnType<typeof connectDatabase>> | undefined;
   const pendingAuthUserIds: string[] = [];
@@ -122,7 +122,7 @@ describe.skipIf(!mongoTestUri)("first-admin MongoDB concurrency", () => {
     vi.restoreAllMocks();
   });
 
-  it("creates exactly one admin when two verified users race to register", async () => {
+  it("creates two admins when verified users race to register", async () => {
     pendingAuthUserIds.push(...testUserIds);
 
     const responses = await Promise.all([
@@ -131,22 +131,25 @@ describe.skipIf(!mongoTestUri)("first-admin MongoDB concurrency", () => {
     ]);
     const bodies = await Promise.all(responses.map((response) => response.json()));
 
-    expect(responses.map((response) => response.status).sort()).toEqual([201, 403]);
-    const winnerIndex = responses.findIndex((response) => response.status === 201);
+    expect(responses.map((response) => response.status).sort()).toEqual([201, 201]);
     const admins = await UserProfile.find({ companyId, role: "admin" }).lean();
     const company = await Company.findById(companyId).lean();
 
-    expect(bodies[winnerIndex]).toMatchObject({ role: "admin", redirectTo: "/admin" });
-    expect(admins).toHaveLength(1);
-    expect(admins[0]._id.toString()).toBe(bodies[winnerIndex].profileId);
-    expect(testUserIds).toContain(admins[0].clerkUserId);
-    expect(company?.adminBootstrapClerkUserId).toBe(admins[0].clerkUserId);
-    expect(bodies.find((body, index) => responses[index].status === 403)).toEqual({
-      error: "The company already has an administrator or setup is in progress. Ask an administrator to register your email first.",
-    });
+    expect(bodies).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ role: "admin", redirectTo: "/admin" }),
+        expect.objectContaining({ role: "admin", redirectTo: "/admin" }),
+      ]),
+    );
+    expect(admins).toHaveLength(2);
+    expect(admins.map((admin) => admin.clerkUserId).sort()).toEqual([...testUserIds].sort());
+    expect(admins.map((admin) => admin._id.toString()).sort()).toEqual(
+      bodies.map((body) => body.profileId).sort(),
+    );
+    expect(company?.adminBootstrapClerkUserId).toBeUndefined();
   });
 
-  it("keeps the first-admin reservation for its owner after profile creation fails", async () => {
+  it("allows another admin while the failed account retries registration", async () => {
     const createProfile = vi
       .spyOn(UserProfile, "create")
       .mockRejectedValueOnce(new Error("Synthetic profile write failure"));
@@ -160,12 +163,12 @@ describe.skipIf(!mongoTestUri)("first-admin MongoDB concurrency", () => {
       expect(failedAttempt.status).toBe(500);
 
       const companyAfterFailure = await Company.findById(companyId).lean();
-      expect(companyAfterFailure?.adminBootstrapClerkUserId).toBe(testUserIds[0]);
+      expect(companyAfterFailure?.adminBootstrapClerkUserId).toBeUndefined();
 
       const otherUser = await POST(
         new Request("http://localhost/api/register", { method: "POST" }),
       );
-      expect(otherUser.status).toBe(403);
+      expect(otherUser.status).toBe(201);
 
       const retry = await POST(
         new Request("http://localhost/api/register", { method: "POST" }),
@@ -173,9 +176,9 @@ describe.skipIf(!mongoTestUri)("first-admin MongoDB concurrency", () => {
       expect(retry.status).toBe(201);
 
       const admins = await UserProfile.find({ companyId, role: "admin" }).lean();
-      expect(admins).toHaveLength(1);
-      expect(admins[0].clerkUserId).toBe(testUserIds[0]);
-      expect(createProfile).toHaveBeenCalledTimes(2);
+      expect(admins).toHaveLength(2);
+      expect(admins.map((admin) => admin.clerkUserId).sort()).toEqual([...testUserIds].sort());
+      expect(createProfile).toHaveBeenCalledTimes(3);
     } finally {
       createProfile.mockRestore();
       errorLog.mockRestore();

@@ -247,7 +247,7 @@ it.each([
   expect(mocks.claim).toHaveBeenCalledWith("user_1");
 });
 
-it("allows only one of two concurrent registrations to claim the first admin", async () => {
+it("allows multiple verified users to register as admins concurrently", async () => {
   const companies: Array<{
     _id: { toString(): string };
     name: string;
@@ -266,7 +266,6 @@ it("allows only one of two concurrent registrations to claim the first admin", a
     "eligible" | "attempted" | "completed" | "revoked" | "missing"
   >();
   const upsertIds: string[] = [];
-  let bootstrapOwner: string | null = null;
   let companyNumber = 0;
   let profileNumber = 0;
   let userNumber = 0;
@@ -335,17 +334,7 @@ it("allows only one of two concurrent registrations to claim the first admin", a
         candidate.role === query.role,
     ),
   );
-  mocks.companyUpdateOne.mockImplementation(async (_filter, update) => {
-    const requestedOwner = update?.$set?.adminBootstrapClerkUserId;
-    if (typeof requestedOwner !== "string") {
-      return { matchedCount: 1 };
-    }
-    if (bootstrapOwner && bootstrapOwner !== requestedOwner) {
-      return { matchedCount: 0 };
-    }
-    bootstrapOwner = requestedOwner;
-    return { matchedCount: 1 };
-  });
+  mocks.companyUpdateOne.mockResolvedValue({ matchedCount: 1 });
   mocks.profileCreate.mockImplementation(async (values) => {
     const createdProfileId = `profile_${++profileNumber}`;
     const created = {
@@ -390,28 +379,40 @@ it("allows only one of two concurrent registrations to claim the first admin", a
   const adminProfiles = profiles.filter((candidate) => candidate.role === "admin");
 
   expect(companies).toHaveLength(1);
-  expect([...statuses].sort()).toEqual([201, 403]);
-  expect(adminProfiles).toHaveLength(1);
-  expect(bootstrapOwner).toBe(adminProfiles[0].clerkUserId);
+  expect([...statuses].sort()).toEqual([201, 201]);
+  expect(adminProfiles).toHaveLength(2);
+  expect(adminProfiles.map((candidate) => candidate.clerkUserId).sort()).toEqual([
+    "user_1",
+    "user_2",
+  ]);
+  expect(mocks.companyUpdateOne).not.toHaveBeenCalled();
   expect(mocks.companyFindOneAndUpdate).toHaveBeenCalledTimes(2);
   expect(upsertIds[0]).toBe(upsertIds[1]);
 });
 
-it("denies an unregistered verified email after a company admin already exists", async () => {
+it("allows an unregistered verified email after a company admin already exists", async () => {
   mocks.profileExists.mockResolvedValue(true);
 
   const response = await POST(new Request("http://localhost/api/register", { method: "POST" }));
   const body = await response.json();
 
-  expect(response.status).toBe(403);
-  expect(body).toEqual({
-    error: "The company already has an administrator or setup is in progress. Ask an administrator to register your email first.",
+  expect(response.status).toBe(201);
+  expect(body).toMatchObject({
+    message: "Registered as admin",
+    role: "admin",
+    redirectTo: "/admin",
   });
-  expect(mocks.profileCreate).not.toHaveBeenCalled();
-  expect(mocks.companyUpdateOne).not.toHaveBeenCalled();
+  expect(mocks.profileCreate).toHaveBeenCalledWith({
+    clerkUserId: "user_1",
+    role: "admin",
+    companyId,
+    email: "admin@example.com",
+    name: "Ada Admin",
+    isActive: true,
+  });
 });
 
-it("releases a first-admin reservation when revoked setup has no profile", async () => {
+it("clears a legacy admin reservation when revoked setup has no profile", async () => {
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   mocks.profileCreate.mockRejectedValue(new Error("Database unavailable"));
   mocks.getReceiptState.mockResolvedValue("revoked");
@@ -420,20 +421,8 @@ it("releases a first-admin reservation when revoked setup has no profile", async
     const response = await POST(new Request("http://localhost/api/register", { method: "POST" }));
 
     expect(response.status).toBe(500);
-    expect(mocks.companyUpdateOne).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        _id: companyId,
-        $or: expect.arrayContaining([
-          { adminBootstrapClerkUserId: { $exists: false } },
-          { adminBootstrapClerkUserId: null },
-          { adminBootstrapClerkUserId: "user_1" },
-        ]),
-      }),
-      { $set: { adminBootstrapClerkUserId: "user_1" } },
-    );
-    expect(mocks.companyUpdateOne).toHaveBeenNthCalledWith(
-      2,
+    expect(mocks.companyUpdateOne).toHaveBeenCalledTimes(1);
+    expect(mocks.companyUpdateOne).toHaveBeenCalledWith(
       { adminBootstrapClerkUserId: "user_1" },
       { $unset: { adminBootstrapClerkUserId: "" } },
     );
