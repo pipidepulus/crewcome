@@ -6,7 +6,7 @@ import connectToDatabase from "../../../../lib/connect-mongodb";
 import { AttendanceRecord } from "../../../../lib/models/attendance-record";
 import { Project } from "../../../../lib/models/project";
 import { WorkPackage } from "../../../../lib/models/work-package";
-import { requireProjectAccess } from "../../../../lib/project-auth";
+import { requirePageProjectAccess } from "../../../../lib/page-auth";
 import {
   calculateActualLaborCostUsd,
   calculatePlannedLaborCostUsd,
@@ -21,7 +21,7 @@ export default async function AdminProjectPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const access = await requireProjectAccess(
+  const access = await requirePageProjectAccess(
     id,
     ["admin"],
     projectAccessRepository,

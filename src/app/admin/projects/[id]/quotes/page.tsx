@@ -1,6 +1,6 @@
 import { PriceResearchWorkspace } from "@/components/price-research-workspace";
 import { projectAccessRepository } from "@/lib/project-access-repository";
-import { requireProjectAccess } from "@/lib/project-auth";
+import { requirePageProjectAccess } from "@/lib/page-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +10,7 @@ export default async function ProjectPriceResearchPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const access = await requireProjectAccess(
+  const access = await requirePageProjectAccess(
     id,
     ["admin"],
     projectAccessRepository,

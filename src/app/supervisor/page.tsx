@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import connectMongo from "../../lib/connect-mongodb";
-import { AuthorizationError, requireCompanyRole } from "../../lib/auth";
+import { AuthorizationError } from "../../lib/auth";
+import { requirePageCompanyRole } from "../../lib/page-auth";
 import { Project } from "../../lib/models/project";
 import { UserProfile } from "../../lib/models/user-profile";
 import { requireProjectProfileId } from "../../lib/production-report-api";
@@ -10,7 +11,7 @@ import type { SessionIdentity } from "../../components/auth/session-controls";
 export const dynamic = "force-dynamic";
 
 export default async function SupervisorPage() {
-  const principal = await requireCompanyRole(["supervisor"]);
+  const principal = await requirePageCompanyRole(["supervisor"]);
   const supervisorProfileId = await requireProjectProfileId(
     principal.userId,
     principal.companyId,

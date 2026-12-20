@@ -1,5 +1,5 @@
 import { AdminDashboard, type AdminDashboardReport } from "../../components/admin/admin-dashboard";
-import { requireCompanyRole } from "../../lib/auth";
+import { requirePageCompanyRole } from "../../lib/page-auth";
 import connectToDatabase from "../../lib/connect-mongodb";
 import { AttendanceRecord } from "../../lib/models/attendance-record";
 import { Project } from "../../lib/models/project";
@@ -9,7 +9,7 @@ import { buildProjectCostReport } from "../../services/project-cost-report";
 export const dynamic = "force-dynamic";
 
 export default async function AdminPage() {
-  const principal = await requireCompanyRole(["admin"]);
+  const principal = await requirePageCompanyRole(["admin"]);
   await connectToDatabase();
 
   const projects = await Project.find({ companyId: principal.companyId })

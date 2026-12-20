@@ -3,7 +3,7 @@ import connectMongo from "../../../../lib/connect-mongodb";
 import { Project } from "../../../../lib/models/project";
 import { WorkPackage } from "../../../../lib/models/work-package";
 import { projectAccessRepository } from "../../../../lib/project-access-repository";
-import { requireProjectAccess } from "../../../../lib/project-auth";
+import { requirePageProjectAccess } from "../../../../lib/page-auth";
 import { SupervisorJobsiteWorkspace } from "../../../../components/supervisor/supervisor-jobsite-workspace";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ export default async function SupervisorJobsitePage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const access = await requireProjectAccess(
+  const access = await requirePageProjectAccess(
     id,
     ["supervisor"],
     projectAccessRepository,

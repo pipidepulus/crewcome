@@ -1,5 +1,5 @@
 import { CrewManager } from "../../../components/admin/crew-manager";
-import { requireCompanyRole } from "../../../lib/auth";
+import { requirePageCompanyRole } from "../../../lib/page-auth";
 import connectMongo from "../../../lib/connect-mongodb";
 import { serializeCrewProfile } from "../../../lib/crew-profile";
 import { UserProfile } from "../../../lib/models/user-profile";
@@ -7,7 +7,7 @@ import { UserProfile } from "../../../lib/models/user-profile";
 export const dynamic = "force-dynamic";
 
 export default async function AdminCrewPage() {
-  const principal = await requireCompanyRole(["admin"]);
+  const principal = await requirePageCompanyRole(["admin"]);
   await connectMongo();
 
   const profiles = await UserProfile.find({

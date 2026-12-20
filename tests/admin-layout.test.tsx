@@ -8,6 +8,15 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth", () => ({
+  AuthorizationError: class AuthorizationError extends Error {
+    constructor(
+      public readonly code: "UNAUTHENTICATED" | "FORBIDDEN" | "UNAVAILABLE",
+      message: string,
+    ) {
+      super(message);
+      this.name = "AuthorizationError";
+    }
+  },
   requireCompanyRole: mocks.requireCompanyRole,
 }));
 
@@ -31,6 +40,8 @@ vi.mock("@/components/admin/admin-shell", () => ({
 }));
 
 import AdminLayout from "../src/app/admin/layout";
+import { AuthorizationError } from "@/lib/auth";
+import { requirePageProjectAccess } from "@/lib/page-auth";
 
 describe("admin role boundary", () => {
   beforeEach(() => {
@@ -57,6 +68,35 @@ describe("admin role boundary", () => {
       expect(mocks.connectToDatabase).not.toHaveBeenCalled();
     },
   );
+
+  it("redirects an unauthenticated request to sign-in", async () => {
+    mocks.requireCompanyRole.mockRejectedValue(
+      new AuthorizationError("UNAUTHENTICATED", "Sign in to continue"),
+    );
+
+    await expect(AdminLayout({ children: null })).rejects.toThrow("NEXT_REDIRECT");
+
+    expect(mocks.redirect).toHaveBeenCalledWith("/sign-in");
+    expect(mocks.connectToDatabase).not.toHaveBeenCalled();
+  });
+
+  it("redirects unauthenticated project-page requests to sign-in", async () => {
+    mocks.requireCompanyRole.mockRejectedValue(
+      new AuthorizationError("UNAUTHENTICATED", "Sign in to continue"),
+    );
+    const repository = {
+      findCompany: vi.fn(),
+      findProject: vi.fn(),
+      findProfile: vi.fn(),
+    };
+
+    await expect(
+      requirePageProjectAccess("project_1", ["admin"], repository),
+    ).rejects.toThrow("NEXT_REDIRECT");
+
+    expect(mocks.redirect).toHaveBeenCalledWith("/sign-in");
+    expect(repository.findCompany).not.toHaveBeenCalled();
+  });
 
   it("uses the admin email as the workspace label instead of the Clerk user ID", async () => {
     mocks.requireCompanyRole.mockResolvedValue({

@@ -1,12 +1,12 @@
 import { ProjectSetupForm } from "../../../../components/admin/project-setup-form";
-import { requireCompanyRole } from "../../../../lib/auth";
+import { requirePageCompanyRole } from "../../../../lib/page-auth";
 import connectToDatabase from "../../../../lib/connect-mongodb";
 import { UserProfile } from "../../../../lib/models/user-profile";
 
 export const dynamic = "force-dynamic";
 
 export default async function NewAdminProjectPage() {
-  const principal = await requireCompanyRole(["admin"]);
+  const principal = await requirePageCompanyRole(["admin"]);
   await connectToDatabase();
 
   const profiles = await UserProfile.find({

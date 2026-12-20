@@ -1,4 +1,5 @@
-import { AuthorizationError, requireCompanyRole } from "../../lib/auth";
+import { AuthorizationError } from "../../lib/auth";
+import { requirePageCompanyRole } from "../../lib/page-auth";
 import { redirect } from "next/navigation";
 import connectMongo from "../../lib/connect-mongodb";
 import { Project } from "../../lib/models/project";
@@ -12,7 +13,7 @@ import type { SessionIdentity } from "../../components/auth/session-controls";
 export const dynamic = "force-dynamic";
 
 export default async function FieldPage() {
-  const principal = await requireCompanyRole(["admin", "supervisor", "worker"]);
+  const principal = await requirePageCompanyRole(["admin", "supervisor", "worker"]);
   if (principal.role === "admin") {
     redirect("/admin");
   }

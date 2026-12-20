@@ -1,5 +1,5 @@
 import { AdminShell, type AdminProjectOption } from "../../components/admin/admin-shell";
-import { requireCompanyRole } from "../../lib/auth";
+import { requirePageCompanyRole } from "../../lib/page-auth";
 import connectToDatabase from "../../lib/connect-mongodb";
 import { Project } from "../../lib/models/project";
 import { redirect } from "next/navigation";
@@ -12,7 +12,7 @@ export default async function AdminLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const principal = await requireCompanyRole(["admin", "supervisor", "worker"]);
+  const principal = await requirePageCompanyRole(["admin", "supervisor", "worker"]);
   if (principal.role !== "admin") {
     redirect("/field");
   }

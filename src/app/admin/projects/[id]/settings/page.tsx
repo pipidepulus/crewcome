@@ -9,7 +9,7 @@ import connectMongo from "../../../../../lib/connect-mongodb";
 import { Project } from "../../../../../lib/models/project";
 import { UserProfile } from "../../../../../lib/models/user-profile";
 import { WorkPackage } from "../../../../../lib/models/work-package";
-import { requireProjectAccess } from "../../../../../lib/project-auth";
+import { requirePageProjectAccess } from "../../../../../lib/page-auth";
 import { getWorkPackageLaborPlanIssues } from "../../../../../lib/work-package-capacity";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +34,7 @@ export default async function AdminProjectSettingsPage({
     query.step === "review"
       ? query.step
       : "details";
-  const access = await requireProjectAccess(
+  const access = await requirePageProjectAccess(
     id,
     ["admin"],
     projectAccessRepository,

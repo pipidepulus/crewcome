@@ -10,6 +10,9 @@ const clerkMocks = vi.hoisted(() => ({
 const clerkServerMocks = vi.hoisted(() => ({
   auth: vi.fn(),
 }));
+const navigationMocks = vi.hoisted(() => ({
+  usePathname: vi.fn(),
+}));
 
 vi.mock("@clerk/nextjs", () => ({
   ClerkProvider: ({
@@ -72,6 +75,11 @@ vi.mock("@clerk/ui", () => ({
   ui: "pinned-ui",
 }));
 
+vi.mock("next/navigation", () => ({
+  redirect: vi.fn(),
+  usePathname: navigationMocks.usePathname,
+}));
+
 import SignInPage from "../src/app/sign-in/[[...sign-in]]/page";
 import SignInLayout from "../src/app/sign-in/layout";
 import SignUpPage from "../src/app/sign-up/[[...sign-up]]/page";
@@ -80,6 +88,7 @@ import RootLayout from "../src/app/layout";
 describe("authentication pages", () => {
   beforeEach(() => {
     clerkServerMocks.auth.mockResolvedValue({ userId: null });
+    navigationMocks.usePathname.mockReturnValue("/admin");
     clerkMocks.useUser.mockReturnValue({
       isLoaded: true,
       isSignedIn: false,
@@ -98,7 +107,7 @@ describe("authentication pages", () => {
     expect(markup).toContain('data-clerk-branding-hidden="true"');
   });
 
-  it("offers the manual on every page without replacing the current work", () => {
+  it("keeps the manual available outside field and authentication routes", () => {
     const markup = renderToStaticMarkup(
       <RootLayout>
         <main>Current page</main>
@@ -110,6 +119,24 @@ describe("authentication pages", () => {
     expect(markup).toContain("User manual");
     expect(markup).toContain("opens in a new tab");
     expect(markup).toContain("Current page");
+
+    for (const pathname of [
+      "/sign-in",
+      "/sign-in/sso-callback",
+      "/sign-up",
+      "/sign-up/verify-email-address",
+      "/field",
+      "/supervisor/jobsites/project_1",
+    ]) {
+      navigationMocks.usePathname.mockReturnValue(pathname);
+      const restrictedMarkup = renderToStaticMarkup(
+        <RootLayout>
+          <main>Current page</main>
+        </RootLayout>,
+      );
+      expect(restrictedMarkup).not.toContain('href="/manual"');
+      expect(restrictedMarkup).not.toContain("User manual");
+    }
   });
 
   it("pins and hides Clerk branding in the sign-in layout provider", () => {
