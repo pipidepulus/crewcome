@@ -10,10 +10,11 @@ document references and embedded data.
   project, set USD labor rates, approve and allocate the supervisor's own hours,
   review quotes, and export reports.
 - **Jobsite supervisor (`supervisor`)**: Uses `/supervisor` only for assigned
-  projects. Records their own punches; approves or adjusts worker punches,
-  allocates worker hours, and validates production and GPS flags. Cannot approve
-  or allocate their own hours, or manage projects, rates, supervisor assignments,
-  quotes, or company-wide exports.
+  projects. Reviews punch-duration suggestions, approves or adjusts worker
+  hours, allocates worker hours, and validates production and GPS flags. Does
+  not record their own punches and cannot approve or allocate their own hours,
+  or manage projects, rates, supervisor assignments, quotes, or company-wide
+  exports.
 - **Field worker (`worker`)**: Uses `/field` on an assigned jobsite to record
   punches and production reports with on-demand GPS.
 
@@ -467,35 +468,29 @@ the supervisor's own attendance. The supervisor cannot review or allocate their
 own hours. The daily workspace and reconciliation summary exclude the
 supervisor's own record.
 
-The current schema has optional `checkIn` and `checkOut` timestamps and stored
-GPS flag entries, but it does not yet persist separate immutable `RawPunch`
-objects or split punch intervals into daily portions. The `rawPunchPreserved`
-flag is not a substitute for that missing punch history.
+### Attendance punch capture and review
 
-### Planned interval punch workflow (not yet implemented)
+Workers submit clock-in and clock-out punches through the Field app with
+on-demand GPS. `AttendanceShift` retains the source shift timestamps and
+telemetry. When a shift closes, the service derives `dailyPortions` from exact
+elapsed milliseconds in the project's time zone, splitting intervals across
+local dates and handling daylight-saving transitions. The supervisor's daily
+attendance API derives recorded duration totals from closed shift portions;
+these values are suggestions, not approval decisions.
 
-When raw punch persistence is implemented, each punch will retain its device
-capture time, server receipt time, GPS telemetry, geofence result, and optional
-worker note. Split an interval at each midnight in the project's time zone
-without changing the original punches or GPS. Calculate each portion from
-actual elapsed time between instants, including daylight-saving transitions.
-For example, a 22:00 to 02:00 interval with no clock change has two hours on
-each local date. A raw split is not an approval.
+Pending daily approvals with no hours entered can be prefilled from recorded
+duration. Existing approved hours remain unchanged, and the supervisor must
+review and save approval explicitly. Actual punch duration is not capped at
+eight hours; that limit applies to planned schedule capacity. Shorter and
+longer shifts are recorded as worked. The supervisor approval route updates
+the daily `AttendanceRecord` and its audit trail without rewriting source
+shift timestamps or GPS telemetry. The `rawPunchPreserved` flag is a review
+signal, not a substitute for `AttendanceShift`.
 
-Preserve actual elapsed time at the precision of the recorded timestamps and
-express it in minutes, including fractional minutes when needed. For example,
-four hours, seven minutes, and thirty seconds is 247.5 minutes. Do not
-automatically round time to 15-minute blocks or discard smaller fractions.
-Use exact duration arithmetic so display precision does not add or remove time.
-Clock discrepancies and unresolved time zones are review signals, not evidence
-of fraud or grounds to block a punch.
-
-Once interval punches are wired to persistence, the daily approved total must
-equal the sum of approved portions for that project, worker, and work date. A
-portion contributes zero until approved. Regardless of punch storage, approval
-must precede allocation; unassigned approved hours remain unallocated, and
-allocations must never exceed the daily approved total. Unallocated hours count
-toward total labor cost, not work-package productivity.
+Regardless of punch storage, approval must precede allocation; unassigned
+approved hours remain unallocated, and allocations must never exceed the daily
+approved total. Unallocated hours count toward total labor cost, not
+work-package productivity.
 
 - If approved hours increase, the increase is unallocated until assigned.
 - If approved hours decrease, unallocated hours decrease accordingly. If the
@@ -503,8 +498,7 @@ toward total labor cost, not work-package productivity.
   corrections must be included in the same approval operation; the system must
   not automatically reduce package allocations.
 - Persist approval and allocation changes, including their audit entries,
-  atomically. Preserve original raw punches and GPS telemetry once punch
-  persistence is implemented.
+  atomically. Preserve source shift timestamps and GPS telemetry.
 
 ## Historical costs
 

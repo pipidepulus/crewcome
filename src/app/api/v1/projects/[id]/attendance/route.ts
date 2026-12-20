@@ -9,6 +9,10 @@ import { attendanceApiError } from "../../../../../../lib/attendance-api";
 import { requireProjectProfileId } from "../../../../../../lib/production-report-api";
 import { attendanceListQuerySchema } from "../../../../../../lib/attendance-validation";
 
+function attendanceRecordKey(workerId: string, workDate: string): string {
+  return JSON.stringify([workerId, workDate]);
+}
+
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
@@ -57,7 +61,68 @@ export async function GET(
         .lean(),
     ]);
     const hasMore = results.length > query.limit;
-    const records = results.slice(0, query.limit).map((record) => ({
+    const pageResults = results.slice(0, query.limit);
+    const recordPairs = new Map<
+      string,
+      { workerId: string; workDate: string }
+    >();
+    for (const record of pageResults) {
+      recordPairs.set(attendanceRecordKey(record.workerId, record.workDate), {
+        workerId: record.workerId,
+        workDate: record.workDate,
+      });
+    }
+
+    const recordedShifts =
+      recordPairs.size === 0
+        ? []
+        : await AttendanceShift.find({
+            projectId: access.projectId,
+            status: "closed",
+            $or: [...recordPairs.values()].map(({ workerId, workDate }) => ({
+              workerId,
+              "dailyPortions.workDate": workDate,
+            })),
+          })
+            .select("shiftId workerId dailyPortions")
+            .lean();
+    const recordPairKeys = new Set(recordPairs.keys());
+    const recordedHoursByRecordKey = new Map<
+      string,
+      { totalMs: number; byShift: Map<string, number> }
+    >();
+    for (const shift of recordedShifts) {
+      for (const portion of shift.dailyPortions ?? []) {
+        const key = attendanceRecordKey(shift.workerId, portion.workDate);
+        if (!recordPairKeys.has(key)) continue;
+        if (!Number.isSafeInteger(portion.durationMs) || portion.durationMs < 0) {
+          throw new RangeError("Stored attendance duration is invalid.");
+        }
+
+        const recorded = recordedHoursByRecordKey.get(key) ?? {
+          totalMs: 0,
+          byShift: new Map<string, number>(),
+        };
+        const totalMs = recorded.totalMs + portion.durationMs;
+        const shiftDurationMs =
+          (recorded.byShift.get(shift.shiftId) ?? 0) + portion.durationMs;
+        if (
+          !Number.isSafeInteger(totalMs) ||
+          !Number.isSafeInteger(shiftDurationMs)
+        ) {
+          throw new RangeError("Stored attendance duration exceeds the safe integer range.");
+        }
+        recorded.totalMs = totalMs;
+        recorded.byShift.set(shift.shiftId, shiftDurationMs);
+        recordedHoursByRecordKey.set(key, recorded);
+      }
+    }
+
+    const records = pageResults.map((record) => {
+      const recordedHours = recordedHoursByRecordKey.get(
+        attendanceRecordKey(record.workerId, record.workDate),
+      );
+      return {
       id: record._id.toString(),
       projectId: record.projectId,
       workerId: record.workerId,
@@ -77,7 +142,14 @@ export async function GET(
       clockReviewSignals: record.clockReviewSignals ?? [],
       attendanceAuditTrail: record.attendanceAuditTrail ?? [],
       updatedAt: record.updatedAt,
-    }));
+      recordedHoursMs: recordedHours?.totalMs ?? null,
+      recordedHoursByShift: recordedHours
+        ? [...recordedHours.byShift.entries()]
+            .sort(([left], [right]) => left.localeCompare(right))
+            .map(([shiftId, durationMs]) => ({ shiftId, durationMs }))
+        : [],
+      };
+    });
     const nextCursor =
       hasMore && records.length > 0
         ? records[records.length - 1].id

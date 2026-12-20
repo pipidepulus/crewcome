@@ -1,9 +1,9 @@
 # Entity Relationships
 
 These logical diagrams map the references in [data-models.md](data-models.md).
-They describe the proposed MongoDB documents, not implemented collections or
-enforced foreign keys. A required reference is shown as one target; this assumes
-the application validates that the referenced document exists.
+They describe application-level references, not database-enforced foreign
+keys. A required reference is shown as one target; the application validates
+that the referenced document exists.
 For a single standalone Mermaid diagram, see
 [entity-relationships.mmd](entity-relationships.mmd).
 
@@ -36,6 +36,8 @@ erDiagram
     Project ||..o{ AttendanceRecord : has
     UserProfile ||..o{ AttendanceRecord : receives_attendance
     AttendanceRecord }o..o{ WorkPackage : allocates_hours_to
+    Project ||..o{ AttendanceShift : has
+    UserProfile ||..o{ AttendanceShift : works
     Project ||..o{ ProductionReport : has
     WorkPackage ||..o{ ProductionReport : measures
     UserProfile ||..o{ ProductionReport : submits
@@ -65,8 +67,10 @@ specified model:
   subzone by `subZoneId`.
 - `AttendanceRecord`: one daily attendance aggregate, embedded package
   allocations, shift labor attribution, GPS flags, cost consolidation, and
-  approval/allocation audit entries. Its optional `checkIn`/`checkOut`
-  timestamps are not immutable per-punch telemetry records.
+  approval/allocation audit entries. It is not the source of truth for raw
+  shift telemetry.
+- `AttendanceShift`: a worker's source check-in/check-out timestamps and GPS
+  telemetry, with derived `dailyPortions` for project-local work dates.
 - `ProductionReport`: GPS telemetry, optional AI assistance, and supervisor
   validation, which may reference the validating supervisor.
 - `MaterialQuote`: supplier sources and quote line items.
@@ -80,8 +84,9 @@ supervisor-validation data are embedded. The project-scoped API is
 The current model stores one `AttendanceRecord` per project, worker, and work
 date, enforced by a unique compound index. Its approved hours must equal the
 embedded package allocations plus unallocated hours; there is no separate
-allocation record. Raw interval punches and midnight splitting are not yet
-wired to persistence. See
+allocation record. Raw interval punches and their midnight-split daily portions
+are stored on `AttendanceShift`; the supervisor's daily view derives recorded
+duration suggestions from closed shifts. See
 [daily hours reconciliation](data-models.md#daily-hours-reconciliation) for
 approval changes, allocation corrections, audit, and atomic updates.
 

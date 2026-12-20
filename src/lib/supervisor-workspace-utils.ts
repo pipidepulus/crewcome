@@ -10,6 +10,25 @@ export function hoursToMilliseconds(value: string): number | null {
     : null;
 }
 
+export function getSuggestedAttendanceHoursMs({
+  reviewStatus,
+  approvedHoursMs,
+  recordedHoursMs,
+}: {
+  reviewStatus: "pending" | "approved" | "rejected";
+  approvedHoursMs: number;
+  recordedHoursMs: number | null;
+}): number {
+  if (
+    reviewStatus === "pending" &&
+    approvedHoursMs === 0 &&
+    recordedHoursMs !== null
+  ) {
+    return recordedHoursMs;
+  }
+  return approvedHoursMs;
+}
+
 export function parseProductionQuantityInput(value: string): number | null {
   if (!value.trim()) return null;
   const quantity = Number(value);

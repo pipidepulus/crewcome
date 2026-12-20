@@ -4,8 +4,9 @@
 
 Current registration and Admin Route Handlers are under `/api/register` and
 `/api/admin/*`. Production-report GET/POST and supervisor-review PATCH routes
-are implemented under `/api/v1/projects/[id]/production-reports`. Field
-attendance endpoints, the PWA client, and its offline queue remain planned.
+are implemented under `/api/v1/projects/[id]/production-reports`. Worker
+attendance punch endpoints, the Field client, and its offline queue are also
+implemented under `/api/v1`.
 
 ```mermaid
 flowchart TB
@@ -17,7 +18,7 @@ flowchart TB
 
     subgraph Render["Render Standard Node (Next.js 16)"]
         PX["proxy.ts (Clerk middleware; not a role guard)"]
-        API["Route Handlers: /api (registration/Admin), /api/v1 (production reports)"]
+        API["Route Handlers: /api (registration/Admin), /api/v1 (production reports/attendance)"]
         GEO["Geo Service (Turf.js)"]
         AGT["AI Orchestrator (Responses API)"]
     end
@@ -69,6 +70,22 @@ sequenceDiagram
     API-->>PWA: Return report and server-derived GPS flags
 ```
 
+    ## Worker Attendance Punch and Review Flow
+
+    Workers clock in and out from the Field app. Each submission captures GPS
+    on-demand and can remain in the offline queue until it synchronizes. Closing a
+    shift derives daily portions from elapsed time in the project's local time
+    zone, including shifts that cross midnight or daylight-saving transitions.
+
+    The supervisor's daily attendance response derives recorded duration from
+    closed shift portions and exposes daily and per-shift totals as suggestions.
+    They can prefill pending approval fields, but never approve a record
+    automatically; the supervisor reviews and confirms or adjusts actual hours.
+    The eight-hour limit applies to planned schedule capacity, not actual punch
+    duration, so a recorded shift may be shorter or longer than eight hours.
+    Supervisor approval updates the daily attendance record and its audit history;
+    it does not rewrite the source shift timestamps or GPS telemetry.
+
 ## Role Hierarchy & Surface Separation
 
 1. **Office Administrator (`admin` — Desktop CRM `/admin`)**:
@@ -76,7 +93,7 @@ sequenceDiagram
    - Creates projects, draws GeoJSON perimeter & sub-zones on MapLibre, assigns **1 supervisor per project**, assigns workers, defines direct USD/LH labor rates, approves and allocates the supervisor's own hours, runs **US material quotes**, and downloads cross-project reports as CSV/JSON.
 2. **Jobsite Supervisor (`supervisor` — Field App `/supervisor`)**:
    - Assigned as the single supervisor for a project (`Project.supervisorId`).
-   - Records their own punches and performs field validation: inspects worker GPS pins on the jobsite map, approves/adjusts worker hours, allocates approved worker hours to work packages, and validates production reports. An admin reviews and allocates the supervisor's own hours; the supervisor cannot do so. Zero project-creation, rate-editing, quoting, or cross-project admin capabilities.
+   - Does not record their own punches. Performs field validation: inspects worker GPS pins on the jobsite map, reviews punch-duration suggestions, approves/adjusts worker hours, allocates approved worker hours to work packages, and validates production reports. An admin reviews and allocates the supervisor's own hours if recorded; the supervisor cannot do so. Zero project-creation, rate-editing, quoting, or cross-project admin capabilities.
 3. **Field Worker (`worker` — Mobile PWA `/field`)**:
    - Assigned jobsite only; records arrival/departure punches and submits production reports with on-demand GPS capture.
 

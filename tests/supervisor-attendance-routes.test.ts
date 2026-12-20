@@ -196,6 +196,110 @@ describe("supervisor attendance routes", () => {
       workerId: { $ne: supervisorProfileId },
       status: "needs_review",
     });
+    await expect(response.json()).resolves.toMatchObject({
+      records: [
+        {
+          workDate: "2026-03-08",
+          reviewStatus: "pending",
+          recordedHoursMs: null,
+          recordedHoursByShift: [],
+        },
+      ],
+    });
+  });
+
+  it("returns punch-derived daily durations below and above the planned limit", async () => {
+    const nextAttendance = {
+      ...pendingAttendance,
+      _id: "cccccccccccccccccccccccc",
+      workDate: "2026-03-09",
+      updatedAt: new Date("2026-03-09T12:00:00.000Z"),
+    };
+    mocks.attendanceFind.mockReturnValue({
+      select: vi.fn().mockReturnThis(),
+      sort: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockReturnThis(),
+      lean: vi.fn().mockResolvedValue([pendingAttendance, nextAttendance]),
+    });
+
+    const firstShiftId = "11111111-1111-4111-8111-111111111111";
+    const secondShiftId = "22222222-2222-4222-8222-222222222222";
+    const shiftRows = [
+      {
+        shiftId: firstShiftId,
+        workerId: workerProfileId,
+        dailyPortions: [
+          { workDate: "2026-03-08", durationMs: 5 * 3_600_000 },
+        ],
+      },
+      {
+        shiftId: secondShiftId,
+        workerId: workerProfileId,
+        dailyPortions: [
+          { workDate: "2026-03-08", durationMs: 1 * 3_600_000 },
+          { workDate: "2026-03-09", durationMs: 10 * 3_600_000 },
+        ],
+      },
+      {
+        shiftId: "33333333-3333-4333-8333-333333333333",
+        workerId: workerProfileId,
+        dailyPortions: [
+          { workDate: "2026-03-10", durationMs: 2 * 3_600_000 },
+        ],
+      },
+    ];
+    mocks.attendanceShiftFind.mockImplementation((filter) => {
+      const shifts = filter.status === "needs_review" ? [] : shiftRows;
+      return {
+        sort: vi.fn().mockReturnThis(),
+        limit: vi.fn().mockReturnThis(),
+        select: vi.fn().mockReturnThis(),
+        lean: vi.fn().mockResolvedValue(shifts),
+      };
+    });
+
+    const response = await GET(
+      new Request(
+        `http://localhost/api/v1/projects/${projectId}/attendance?limit=20`,
+      ),
+      { params: Promise.resolve({ id: projectId }) },
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.records).toEqual([
+      expect.objectContaining({
+        workDate: "2026-03-08",
+        reviewStatus: "pending",
+        recordedHoursMs: 6 * 3_600_000,
+        recordedHoursByShift: [
+          { shiftId: firstShiftId, durationMs: 5 * 3_600_000 },
+          { shiftId: secondShiftId, durationMs: 1 * 3_600_000 },
+        ],
+      }),
+      expect.objectContaining({
+        workDate: "2026-03-09",
+        reviewStatus: "pending",
+        recordedHoursMs: 10 * 3_600_000,
+        recordedHoursByShift: [
+          { shiftId: secondShiftId, durationMs: 10 * 3_600_000 },
+        ],
+      }),
+    ]);
+    expect(mocks.attendanceShiftFind).toHaveBeenCalledWith({
+      projectId,
+      status: "closed",
+      $or: [
+        {
+          workerId: workerProfileId,
+          "dailyPortions.workDate": "2026-03-08",
+        },
+        {
+          workerId: workerProfileId,
+          "dailyPortions.workDate": "2026-03-09",
+        },
+      ],
+    });
   });
 
   it("atomically appends the approval audit and updates the daily balance", async () => {
@@ -226,6 +330,10 @@ describe("supervisor attendance routes", () => {
       allocatedPackageHours: [],
       unallocatedHours: 8 * 3_600_000,
     });
+    expect(update.$set).not.toHaveProperty("checkIn");
+    expect(update.$set).not.toHaveProperty("checkOut");
+    expect(update.$set).not.toHaveProperty("gpsFlags");
+    expect(mocks.attendanceShiftFind).not.toHaveBeenCalled();
     expect(update.$set.updatedAt.getTime()).toBeGreaterThan(
       new Date(expectedUpdatedAt).getTime(),
     );
@@ -245,6 +353,22 @@ describe("supervisor attendance routes", () => {
     expect(options.session).toBeTruthy();
     expect(mocks.withTransaction).toHaveBeenCalledOnce();
     expect(mocks.endSession).toHaveBeenCalledOnce();
+  });
+
+  it("allows approval of actual hours above the planned daily limit", async () => {
+    const response = await callPatch({
+      action: "approval",
+      expectedUpdatedAt,
+      approvedHoursMs: 10 * 3_600_000,
+      reason: "Verified against the worker's punches",
+    });
+    const [, update] = mocks.attendanceFindOneAndUpdate.mock.calls[0];
+
+    expect(response.status).toBe(200);
+    expect(update.$set).toMatchObject({
+      approvedHours: 10 * 3_600_000,
+      unallocatedHours: 10 * 3_600_000,
+    });
   });
 
   it("persists shift-specific approval hours and audit attribution", async () => {

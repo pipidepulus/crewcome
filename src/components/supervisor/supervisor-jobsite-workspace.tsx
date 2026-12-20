@@ -30,6 +30,7 @@ import type { ProjectPolygon, ProjectStatus } from "@/lib/models/project";
 import type { WorkPackageUnit } from "@/lib/models/work-package";
 import {
   getGpsDisplayStatus,
+  getSuggestedAttendanceHoursMs,
   hoursToMilliseconds,
   parseProductionQuantityInput,
   prepareAttendanceApprovalChange,
@@ -72,6 +73,13 @@ const attendanceRecordSchema = z.object({
   workDate: z.string(),
   checkIn: z.string().optional(),
   checkOut: z.string().optional(),
+  recordedHoursMs: z.number().int().safe().nonnegative().nullable(),
+  recordedHoursByShift: z.array(
+    z.object({
+      shiftId: z.string().uuid(),
+      durationMs: z.number().int().safe().nonnegative(),
+    }),
+  ),
   reviewStatus: z.enum(["pending", "approved", "rejected"]),
   approvedHours: z.number().int().nonnegative(),
   approvedBy: z.string().optional(),
@@ -557,17 +565,33 @@ function AttendanceReviewCard({
   onSave: (id: string, change: AttendanceChange) => Promise<boolean>;
   workPackages: SupervisorWorkPackage[];
 }) {
-  const [approvedHours, setApprovedHours] = useState(
-    String(record.approvedHours / 3_600_000),
+  const [approvedHours, setApprovedHours] = useState(() =>
+    String(
+      getSuggestedAttendanceHoursMs({
+        reviewStatus: record.reviewStatus,
+        approvedHoursMs: record.approvedHours,
+        recordedHoursMs: record.recordedHoursMs,
+      }) / 3_600_000,
+    ),
+  );
+  const recordedHoursByShift = new Map(
+    record.recordedHoursByShift.map(({ shiftId, durationMs }) => [
+      shiftId,
+      durationMs,
+    ]),
   );
   const [shiftApprovedHours, setShiftApprovedHours] = useState<
     Record<string, string>
   >(() =>
     Object.fromEntries(
-      record.shiftLaborAttributions.map(({ shiftId, approvedHoursMs }) => [
-        shiftId,
-        String(approvedHoursMs / 3_600_000),
-      ]),
+      record.shiftLaborAttributions.map(({ shiftId, approvedHoursMs }) => {
+        const suggestedHoursMs = getSuggestedAttendanceHoursMs({
+          reviewStatus: record.reviewStatus,
+          approvedHoursMs,
+          recordedHoursMs: recordedHoursByShift.get(shiftId) ?? null,
+        });
+        return [shiftId, String(suggestedHoursMs / 3_600_000)];
+      }),
     ),
   );
   const [allocationHours, setAllocationHours] = useState<
@@ -708,7 +732,15 @@ function AttendanceReviewCard({
         <ReviewStatusPill status={record.reviewStatus} />
       </div>
 
-      <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+      <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-4">
+        <div>
+          <dt className="text-muted-foreground">Recorded from punches</dt>
+          <dd className="mt-1 font-medium tabular-nums">
+            {record.recordedHoursMs === null
+              ? "Unavailable"
+              : formatHours(record.recordedHoursMs)}
+          </dd>
+        </div>
         <div>
           <dt className="text-muted-foreground">Approved</dt>
           <dd className="mt-1 font-medium tabular-nums">
@@ -808,6 +840,11 @@ function AttendanceReviewCard({
               type="number"
               value={approvedHours}
             />
+            {record.recordedHoursMs !== null ? (
+              <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                Punch duration is a suggestion; approval requires your review.
+              </span>
+            ) : null}
           </label>
           <label className="block text-sm font-medium">
             Reason for approval or adjustment

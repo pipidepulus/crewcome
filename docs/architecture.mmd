@@ -7,12 +7,12 @@ flowchart TB
 
     subgraph Render["Render Standard Node (Next.js 16)"]
         PX["proxy.ts (Clerk middleware; not a role guard)"]
-        API["Route Handlers: /api (registration/Admin), /api/v1 (production reports)"]
+        API["Route Handlers: /api (registration/Admin), /api/v1 (production reports/attendance)"]
         GEO["Geo Service (Turf.js)"]
         AGT["AI Orchestrator (Responses API)"]
     end
 
-    %% Production-report routes are implemented under /api/v1; attendance and offline Field flows remain planned.
+    %% Production-report and worker attendance routes, including offline Field flows, are implemented under /api/v1.
 
     subgraph Cloud["Managed Services"]
         CLK["Clerk (Identity)"]

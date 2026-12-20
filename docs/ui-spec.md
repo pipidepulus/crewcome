@@ -85,9 +85,9 @@ reconciliation, correction, and audit controls as the worker workflow.
 | Route | Key Components & Features |
 |---|---|
 | `/supervisor` | Verifies the current supervisor role and profile, then redirects when exactly one non-archived jobsite is assigned, lists only assigned non-archived jobsites when there are multiple, or shows an empty state when none are available. |
-| `/supervisor/jobsites/[id]` | **Daily Field Command** with server-checked project assignment; archived projects are denied by the shared project-access guard. Four responsive tabs:<br>1. **Map**: MapLibre GL JS + OpenFreeMap showing the perimeter, named sub-zones, and submitted attendance/production GPS points (`Green` = verified, `Amber` = low accuracy, `Red` = outside perimeter). The accuracy threshold is project-configured and cannot exceed 50m. If both flags apply, amber is primary and both flags remain visible.<br>2. **Attendance**: Project-local work-date filter and worker daily attendance review. Show optional check-in/out timestamps and GPS flags when present. Approve, adjust hours, or reject eligible worker records with a mandatory reason; show the persisted before/after audit history. The supervisor's own record is excluded and reviewed by an admin.<br>3. **Hours Allocation**: TanStack Table of approved worker records with per-worker Work Package allocation editor and bottom-sticky reconciliation: `Approved LH = Allocated LH + Unallocated LH`. The supervisor cannot allocate their own hours.<br>4. **Production**: Pending worker reports for the selected date, with quantity, notes, GPS flags, uploaded photos, and existing `photoUrl` links when present. Validate, optionally adjust quantity, or reject. |
+| `/supervisor/jobsites/[id]` | **Daily Field Command** with server-checked project assignment; archived projects are denied by the shared project-access guard. Four responsive tabs:<br>1. **Map**: MapLibre GL JS + OpenFreeMap showing the perimeter, named sub-zones, and submitted attendance/production GPS points (`Green` = verified, `Amber` = low accuracy, `Red` = outside perimeter). The accuracy threshold is project-configured and cannot exceed 50m. If both flags apply, amber is primary and both flags remain visible.<br>2. **Attendance**: Project-local work-date filter and worker daily attendance review. Show punch-derived recorded duration as a suggestion, plus available check-in/out timestamps and GPS flags. Prefill pending zero-hour approvals from recorded duration, but require the supervisor to review and save approval; do not cap actual hours at the planned eight-hour limit. Show persisted before/after audit history. The supervisor's own record is excluded and reviewed by an admin.<br>3. **Hours Allocation**: TanStack Table of approved worker records with per-worker Work Package allocation editor and bottom-sticky reconciliation: `Approved LH = Allocated LH + Unallocated LH`. The supervisor cannot allocate their own hours.<br>4. **Production**: Pending worker reports for the selected date, with quantity, notes, GPS flags, uploaded photos, and existing `photoUrl` links when present. Validate, optionally adjust quantity, or reject. |
 
-### Current implementation and pending punch flow
+### Attendance punch capture and review
 
 The current attendance model stores one daily aggregate per project, worker, and
 work date. The exact reconciliation is
@@ -98,11 +98,18 @@ and previous/updated balance atomically. Stale writes return a conflict rather
 than overwriting another review.
 
 The current schema's optional `checkIn`/`checkOut` values are timestamps, not
-immutable per-punch records. On-demand punch capture, raw interval/GPS
-telemetry persistence, midnight splitting, clock-discrepancy review, and
-supervisor self-punch controls are not yet implemented. Do not present missing
-punch data as verified attendance. When punch capture is added, the supervisor
-may record their own attendance, but only an admin may review or allocate it.
+the source of truth for worker punch history. Workers submit on-demand GPS
+clock-in/out punches through the Field app; closed shifts preserve source
+timestamps and telemetry and produce project-local daily portions. The
+supervisor view derives daily and per-shift recorded durations from those
+portions. They are suggestions only: approval remains a supervisor decision,
+and the supervisor cannot record or approve their own punches. An admin reviews
+and allocates the supervisor's own hours if recorded.
+
+Actual recorded hours can be less than or greater than eight. The eight-hour
+limit is for planned schedule capacity, not punch capture or supervisor
+approval. Approval updates the daily attendance balance and audit history; it
+does not rewrite source shift timestamps or GPS.
 
 The supervisor approves hours before assigning them to packages. Unassigned
 approved hours remain unallocated, allocations cannot exceed approved hours,

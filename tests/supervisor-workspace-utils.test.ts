@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  getSuggestedAttendanceHoursMs,
   getGpsDisplayStatus,
   parsePackageAllocationInputs,
   parseProductionQuantityInput,
@@ -36,6 +37,41 @@ describe("supervisor workspace utilities", () => {
       unallocatedMs: 1_800_000,
       reconciled: true,
     });
+  });
+
+  it.each([5, 10])(
+    "suggests %s punch-recorded hours without approving them",
+    (hours) => {
+      const recordedHoursMs = hours * 3_600_000;
+
+      expect(
+        getSuggestedAttendanceHoursMs({
+          reviewStatus: "pending",
+          approvedHoursMs: 0,
+          recordedHoursMs,
+        }),
+      ).toBe(recordedHoursMs);
+    },
+  );
+
+  it("preserves approved hours when punch duration is only a suggestion", () => {
+    expect(
+      getSuggestedAttendanceHoursMs({
+        reviewStatus: "approved",
+        approvedHoursMs: 4 * 3_600_000,
+        recordedHoursMs: 10 * 3_600_000,
+      }),
+    ).toBe(4 * 3_600_000);
+  });
+
+  it("does not suggest hours when a record has no punch-derived duration", () => {
+    expect(
+      getSuggestedAttendanceHoursMs({
+        reviewStatus: "pending",
+        approvedHoursMs: 0,
+        recordedHoursMs: null,
+      }),
+    ).toBe(0);
   });
 
   it("does not coerce a blank production quantity to zero", () => {

@@ -264,6 +264,66 @@ test("creates pending daily portions for an overnight shift without approving ho
   ]);
 });
 
+test.each([5, 10])(
+  "records the actual %i-hour shift without applying the planning limit",
+  async (hours) => {
+    const checkInAt = new Date("2026-05-01T13:00:00.000Z");
+    const checkOutAt = new Date(checkInAt.getTime() + hours * hour);
+    const originalCheckIn = makeShift().checkIn;
+    const openShift = makeShift({
+      checkIn: {
+        ...originalCheckIn,
+        capturedAt: checkInAt,
+        gps: {
+          ...originalCheckIn.gps,
+          deviceCapturedAt: checkInAt,
+        },
+      },
+    });
+    const { dataAccess, runner, completed } = makeServices({
+      shift: openShift,
+    });
+
+    const result = await submitAttendancePunch(
+      makePunch({
+        action: "clock_out",
+        shiftId,
+        submissionId: "submission-out",
+        capturedAt: checkOutAt,
+        gps: {
+          lat: 0.5,
+          lng: 0.5,
+          accuracyMeters: 8,
+          deviceCapturedAt: checkOutAt,
+        },
+      }),
+      runner,
+      dataAccess,
+      { now: () => new Date(checkOutAt.getTime() + 60_000) },
+    );
+
+    expect(result).toMatchObject({
+      success: true,
+      shift: {
+        checkIn: { capturedAt: checkInAt },
+        checkOut: { capturedAt: checkOutAt },
+      },
+    });
+    expect(completed[0].dailyPortions).toEqual([
+      {
+        workDate: "2026-05-01",
+        durationMs: hours * hour,
+        durationMinutes: hours * 60,
+      },
+    ]);
+    expect(completed[0].dailyRecords[0]).toMatchObject({
+      workDate: "2026-05-01",
+      approvedHours: 0,
+    });
+    expect(completed[0].existingShift.checkIn).toEqual(openShift.checkIn);
+  },
+);
+
 test("returns the same stored shift for an exact retry", async () => {
   const { dataAccess, runner, created } = makeServices();
   const input = makePunch();
