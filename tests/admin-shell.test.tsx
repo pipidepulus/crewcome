@@ -8,6 +8,12 @@ const navigation = vi.hoisted(() => ({
 
 const clerk = vi.hoisted(() => ({
   signOut: vi.fn().mockResolvedValue(undefined),
+  user: null as
+    | {
+        fullName: string | null;
+        primaryEmailAddress?: { emailAddress: string } | null;
+      }
+    | null,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -17,6 +23,7 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@clerk/nextjs", () => ({
   useClerk: () => ({ signOut: clerk.signOut }),
+  useUser: () => ({ user: clerk.user }),
 }));
 
 import { AdminShell } from "../src/components/admin/admin-shell";
@@ -24,6 +31,7 @@ import { AdminShell } from "../src/components/admin/admin-shell";
 describe("admin workspace shell", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clerk.user = null;
     navigation.pathname.mockReturnValue("/admin/projects/project_1");
   });
 
@@ -89,5 +97,48 @@ describe("admin workspace shell", () => {
     expect(markup).toContain("Admin");
     expect(markup).toContain("Log out");
     expect(markup).toContain('aria-label="Project switcher"');
+  });
+
+  it.each([
+    { name: "Admin", email: "" },
+    { name: "riley@example.com", email: "riley@example.com" },
+  ])("uses the Clerk profile name for a fallback Admin label: %o", (identity) => {
+    clerk.user = { fullName: "Riley Smith" };
+
+    const markup = renderToStaticMarkup(
+      <AdminShell
+        projects={[]}
+        identity={{ ...identity, role: "Admin" }}
+      >
+        <p>Admin content</p>
+      </AdminShell>,
+    );
+
+    expect(markup).toContain("Riley Smith");
+    expect(markup.indexOf("Riley Smith")).toBeLessThan(
+      markup.indexOf(">Admin</span>"),
+    );
+    if (identity.email) {
+      expect(markup).toContain(identity.email);
+    }
+  });
+
+  it("uses the Clerk email when no profile name or email is available", () => {
+    clerk.user = {
+      fullName: null,
+      primaryEmailAddress: { emailAddress: "riley@example.com" },
+    };
+
+    const markup = renderToStaticMarkup(
+      <AdminShell
+        projects={[]}
+        identity={{ name: "Admin", email: "", role: "Admin" }}
+      >
+        <p>Admin content</p>
+      </AdminShell>,
+    );
+
+    expect(markup).toContain("riley@example.com");
+    expect(markup).toContain(">Admin</span>");
   });
 });

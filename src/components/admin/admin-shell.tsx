@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useState, type ReactNode } from "react";
+import { useUser } from "@clerk/nextjs";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,7 @@ export function AdminShell({
   identity: SessionIdentity;
   children: ReactNode;
 }) {
+  const { user } = useUser();
   const pathname = usePathname() ?? "/admin";
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
@@ -50,6 +52,32 @@ export function AdminShell({
         ? "Reports & exports"
         : currentProject?.name ??
           (projectId === "new" ? "New project" : "Overview");
+  const profileName = identity.name.trim();
+  const profileEmail = identity.email.trim();
+  const clerkName = user?.fullName?.trim() ?? "";
+  const clerkEmail = user?.primaryEmailAddress?.emailAddress.trim() ?? "";
+  const fallbackName =
+    identity.role === "Admin" &&
+    (!profileName ||
+        profileName === profileEmail ||
+        profileName.toLowerCase() === "admin" ||
+        profileName.startsWith("user_"));
+  const usableClerkName =
+    clerkName &&
+    clerkName !== profileEmail &&
+    clerkName !== clerkEmail &&
+    clerkName.toLowerCase() !== "admin" &&
+    !clerkName.startsWith("user_")
+        ? clerkName
+        : "";
+  const headerEmail = profileEmail || clerkEmail;
+  const headerIdentity: SessionIdentity = {
+    ...identity,
+    name: fallbackName
+        ? usableClerkName || headerEmail || "Admin"
+        : profileName || headerEmail || "Admin",
+    email: headerEmail,
+  };
 
   function navigateToProject(nextProjectId: string): void {
     setMobileOpen(false);
@@ -291,7 +319,7 @@ export function AdminShell({
                   ))}
                 </select>
               </label>
-              <SessionControls identity={identity} className="justify-end" />
+              <SessionControls identity={headerIdentity} className="justify-end" />
             </div>
           </header>
           <main className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8">
