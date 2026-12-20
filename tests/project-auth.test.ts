@@ -28,6 +28,7 @@ describe("project authorization", () => {
       companyId: "company_1",
       supervisorId: "profile_1",
       assignedWorkerIds: ["profile_2"],
+      status: "active",
     });
     repository.findProfile.mockResolvedValue({
       id: "profile_1",
@@ -70,6 +71,60 @@ describe("project authorization", () => {
       userId: "clerk_user", companyId: "company_1", role: "admin",
     });
     await expect(requireProjectAccess("project_1", ["admin"], repository)).resolves.toMatchObject({ role: "admin" });
+    expect(repository.findProfile).not.toHaveBeenCalled();
+  });
+
+  it.each(["supervisor", "worker"] as const)(
+    "denies an assigned %s access to an archived project",
+    async (role) => {
+      const profileId = role === "supervisor" ? "profile_1" : "profile_2";
+      authorization.requireCompanyRole.mockResolvedValue({
+        userId: "clerk_user",
+        companyId: "company_1",
+        role,
+      });
+      repository.findProject.mockResolvedValue({
+        id: "project_1",
+        companyId: "company_1",
+        supervisorId: "profile_1",
+        assignedWorkerIds: ["profile_2"],
+        status: "archived",
+      });
+      repository.findProfile.mockResolvedValue({
+        id: profileId,
+        companyId: "company_1",
+        clerkUserId: "clerk_user",
+      });
+
+      await expect(
+        requireProjectAccess("project_1", [role], repository),
+      ).rejects.toMatchObject({
+        code: "FORBIDDEN",
+        message: "Archived projects are not available in the Field workspace.",
+      });
+    },
+  );
+
+  it("allows an admin to access an archived project for historical review", async () => {
+    authorization.requireCompanyRole.mockResolvedValue({
+      userId: "clerk_user",
+      companyId: "company_1",
+      role: "admin",
+    });
+    repository.findProject.mockResolvedValue({
+      id: "project_1",
+      companyId: "company_1",
+      supervisorId: "profile_1",
+      assignedWorkerIds: ["profile_2"],
+      status: "archived",
+    });
+
+    await expect(
+      requireProjectAccess("project_1", ["admin"], repository),
+    ).resolves.toMatchObject({
+      role: "admin",
+      projectId: "project_1",
+    });
     expect(repository.findProfile).not.toHaveBeenCalled();
   });
 

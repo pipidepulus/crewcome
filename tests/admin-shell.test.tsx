@@ -62,6 +62,61 @@ describe("admin workspace shell", () => {
     expect(markup).toContain("Project content");
   });
 
+  it("keeps archived projects out of active navigation but shows the current archive in the switcher", () => {
+    const projects = [
+      {
+        id: "project_1",
+        name: "Warehouse",
+        code: "WH-01",
+        status: "active" as const,
+      },
+      {
+        id: "project_archived",
+        name: "Legacy project",
+        code: "OLD-01",
+        status: "archived" as const,
+      },
+    ];
+
+    navigation.pathname.mockReturnValue("/admin");
+    const portfolioMarkup = renderToStaticMarkup(
+      <AdminShell
+        projects={projects}
+        identity={{ name: "Riley Admin", email: "riley@example.com", role: "Admin" }}
+      >
+        <p>Portfolio</p>
+      </AdminShell>,
+    );
+
+    expect(portfolioMarkup).toContain('href="/admin/projects/project_1"');
+    expect(portfolioMarkup).not.toContain(
+      'href="/admin/projects/project_archived"',
+    );
+    expect(portfolioMarkup).not.toContain("Legacy project");
+
+    navigation.pathname.mockReturnValue(
+      "/admin/projects/project_archived",
+    );
+    const archivedMarkup = renderToStaticMarkup(
+      <AdminShell
+        projects={projects}
+        identity={{ name: "Riley Admin", email: "riley@example.com", role: "Admin" }}
+      >
+        <p>Archived project</p>
+      </AdminShell>,
+    );
+
+    expect(archivedMarkup).toContain(
+      'value="project_archived"',
+    );
+    expect(archivedMarkup).toContain(
+      "Legacy project · OLD-01 · Archived",
+    );
+    expect(archivedMarkup).not.toContain(
+      'href="/admin/projects/project_archived"',
+    );
+  });
+
   it("links to the company crew workspace", () => {
     navigation.pathname.mockReturnValue("/admin/crew");
     const markup = renderToStaticMarkup(

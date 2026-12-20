@@ -11,6 +11,7 @@ const projectSchema = z.object({
   companyId: id,
   supervisorId: id,
   assignedWorkerIds: z.array(id),
+  status: z.enum(["planning", "active", "completed", "archived"]),
 });
 const profileSchema = z.object({ _id: id, companyId: id, clerkUserId: id });
 
@@ -40,10 +41,16 @@ export const projectAccessRepository: ProjectAccessRepository = {
     const db = await database();
     const record = await db.collection<{ _id: string }>("projects")
       .findOne({ _id: projectId }, {
-        projection: { _id: 1, companyId: 1, supervisorId: 1, assignedWorkerIds: 1 },
+        projection: {
+          _id: 1,
+          companyId: 1,
+          supervisorId: 1,
+          assignedWorkerIds: 1,
+          status: 1,
+        },
       });
     if (!record) return null;
-    const { _id, ...project } = projectSchema.parse(record);
+      const { _id, ...project } = projectSchema.parse(record);
     return { id: _id, ...project };
   },
   async findProfile(clerkUserId, companyId) {

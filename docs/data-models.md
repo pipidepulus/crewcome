@@ -105,6 +105,7 @@ export interface Project {
   code: string;
   address?: string;                  // Jobsite address used for map lookup and time-zone derivation
   status: "planning" | "active" | "completed" | "archived";
+  statusBeforeArchive?: "planning" | "active" | "completed"; // Saved on archive and cleared on restore; legacy archives may omit it.
   isDemoSeed: boolean;               // true for the 40,000 SF Warehouse Demo
   usZipCode: string;                 // US jobsite ZIP code
   usStateCode: string;               // US jobsite state code

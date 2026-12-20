@@ -2,6 +2,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const authorization = vi.hoisted(() => ({ requireCompanyRole: vi.fn() }));
+const navigation = vi.hoisted(() => ({
+  refresh: vi.fn(),
+  redirect: vi.fn((path: string) => {
+    throw new Error(`NEXT_REDIRECT:${path}`);
+  }),
+}));
 const supervisorDependencies = vi.hoisted(() => {
   const projectQuery = {
     select: vi.fn(),
@@ -18,6 +24,8 @@ const supervisorDependencies = vi.hoisted(() => {
     connectMongo: vi.fn(),
     findProjects: vi.fn(),
     projectQuery,
+    findWorkPackages: vi.fn(),
+    findAttendanceRecords: vi.fn(),
     findWorkerProfile: vi.fn(),
     workerProfileQuery,
   };
@@ -38,6 +46,19 @@ vi.mock("../src/lib/models/project", () => ({
 
 vi.mock("../src/lib/models/user-profile", () => ({
   UserProfile: { findOne: supervisorDependencies.findWorkerProfile },
+}));
+
+vi.mock("../src/lib/models/work-package", () => ({
+  WorkPackage: { find: supervisorDependencies.findWorkPackages },
+}));
+
+vi.mock("../src/lib/models/attendance-record", () => ({
+  AttendanceRecord: { find: supervisorDependencies.findAttendanceRecords },
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: navigation.refresh }),
+  redirect: navigation.redirect,
 }));
 
 vi.mock("../src/lib/production-report-api", async (importOriginal) => {
@@ -92,6 +113,12 @@ describe("role-based entry", () => {
       supervisorDependencies.projectQuery,
     );
     supervisorDependencies.projectQuery.lean.mockResolvedValue([]);
+    supervisorDependencies.findWorkPackages.mockReturnValue({
+      lean: vi.fn().mockResolvedValue([]),
+    });
+    supervisorDependencies.findAttendanceRecords.mockReturnValue({
+      lean: vi.fn().mockResolvedValue([]),
+    });
   });
 
   it.each([
@@ -175,5 +202,36 @@ describe("role-based entry", () => {
       new AuthorizationError("FORBIDDEN", "Company role is not authorized"),
     );
     await expect(Page()).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("passes legacy archive status to the Admin restore control", async () => {
+    authorization.requireCompanyRole.mockResolvedValue({
+      userId: "admin_1",
+      companyId: "company_1",
+      role: "admin",
+      name: "Test Admin",
+      email: "admin@example.com",
+    });
+    supervisorDependencies.projectQuery.lean.mockResolvedValue([
+      {
+        _id: "legacy_project",
+        name: "Legacy project",
+        code: "OLD-01",
+        status: "archived",
+        isDemoSeed: false,
+        timeZone: "America/Chicago",
+        laborRatesUsd: {},
+      },
+    ]);
+
+    const markup = renderToStaticMarkup(await AdminPage());
+
+    expect(markup).toContain("Legacy project");
+    expect(markup).toContain(
+      'aria-label="Restore Legacy project to status"',
+    );
+    expect(supervisorDependencies.projectQuery.select).toHaveBeenCalledWith(
+      expect.stringContaining("statusBeforeArchive"),
+    );
   });
 });

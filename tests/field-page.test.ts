@@ -188,6 +188,7 @@ describe("Field page data scope", () => {
     expect(mocks.projectFind).toHaveBeenCalledWith({
       companyId: "company_1",
       supervisorId: "supervisor_profile",
+      status: { $ne: "archived" },
     });
     expect(element.type).toBe(mocks.supervisorProjectList);
     expect(element.props.identity).toEqual({

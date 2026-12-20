@@ -34,8 +34,8 @@ Acceptance:
 
 ## Tasks
 
-- T1 — S1; route: inline; status: partial; risk: items 3 and 4 (new persisted schedule contract and cross-package worker-capacity concurrency); focused tests pass (30/30), including the 8.001-hour regression case; typecheck passes; replica-set contention test unavailable because no local replica-set URI, `mongod`, or `mongosh` is available; commit: pending.
-- T2 — S2; route: inline; status: in_progress (implementation and verification complete; work-unit commit pending); risk: item 2 (role-based access to archived projects); focused tests pass (53/53), independent authorization probe passes (5 current cases; the two archived-field denial cases fail on baseline as expected), typecheck passes, and full suite passes (581 tests; 12 skipped); commit: pending.
+- T1 — S1; route: inline; status: partial; risk: items 3 and 4 (new persisted schedule contract and cross-package worker-capacity concurrency); focused tests pass (30/30), including the 8.001-hour regression case; typecheck passes; isolated commit verification passes; replica-set contention test unavailable because no local replica-set URI, `mongod`, or `mongosh` is available; commit: `690d3fb`.
+- T2 — S2; route: inline; status: complete; risk: item 2 (role-based access to archived projects); focused tests pass (53/53), independent authorization probe passes (5 current cases; the two archived-field denial cases fail on baseline as expected), typecheck passes, and full suite passes (581 tests; 12 skipped); commit: pending.
 
 ## Log
 

@@ -53,6 +53,7 @@ export default async function FieldPage() {
     const projects = await Project.find({
       companyId: principal.companyId,
       supervisorId: supervisorProfileId,
+      status: { $ne: "archived" },
     })
       .select("_id name code status usStateCode")
       .sort({ name: 1 })

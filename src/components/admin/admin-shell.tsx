@@ -42,6 +42,13 @@ export function AdminShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const projectId = pathname.match(/^\/admin\/projects\/([^/]+)/)?.[1];
   const currentProject = projects.find(({ id }) => id === projectId);
+  const activeProjects = projects.filter(
+    (project) => project.status !== "archived",
+  );
+  const switcherProjects =
+    currentProject?.status === "archived"
+      ? [currentProject, ...activeProjects]
+      : activeProjects;
   const currentTitle = pathname.endsWith("/quotes")
     ? "Price research"
     : pathname.endsWith("/settings")
@@ -215,7 +222,7 @@ export function AdminShell({
                   Projects
                 </p>
               )}
-              {projects.map((project) => {
+              {activeProjects.map((project) => {
                 const active = project.id === currentProject?.id;
                 return (
                   <div key={project.id} className="space-y-1">
@@ -262,9 +269,11 @@ export function AdminShell({
                   </div>
                 );
               })}
-              {projects.length === 0 && !collapsed ? (
+              {activeProjects.length === 0 && !collapsed ? (
                 <p className="px-3 py-2 text-xs text-muted-foreground">
-                  No projects configured.
+                  {projects.length === 0
+                    ? "No projects configured."
+                    : "No active projects."}
                 </p>
               ) : null}
             </div>
@@ -312,9 +321,10 @@ export function AdminShell({
                   className="h-10 min-w-44 rounded-md border border-input bg-card px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <option value="">All projects</option>
-                  {projects.map((project) => (
+                  {switcherProjects.map((project) => (
                     <option key={project.id} value={project.id}>
                       {project.name} · {project.code}
+                      {project.status === "archived" ? " · Archived" : ""}
                     </option>
                   ))}
                 </select>

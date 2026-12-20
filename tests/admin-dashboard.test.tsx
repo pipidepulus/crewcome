@@ -1,5 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+const navigation = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => navigation,
+}));
 
 import {
   AdminDashboard,
@@ -71,5 +76,31 @@ describe("admin project portfolio", () => {
     expect(markup).toContain("No projects have been set up yet.");
     expect(markup).toContain("Create project");
     expect(markup).toContain('href="/admin/projects/new"');
+  });
+
+  it("offers archive and restore actions, including a status choice for legacy archives", () => {
+    const legacyArchivedReport: AdminDashboardReport = {
+      ...report,
+      isDemoSeed: false,
+      project: {
+        ...report.project,
+        id: "project_legacy",
+        name: "Legacy project",
+        status: "archived",
+      },
+    };
+    const markup = renderToStaticMarkup(
+      <AdminDashboard reports={[report, legacyArchivedReport]} />,
+    );
+
+    expect(markup).toContain('aria-label="Archive Warehouse"');
+    expect(markup).toContain('aria-label="Restore Legacy project"');
+    expect(markup).toContain(
+      'aria-label="Restore Legacy project to status"',
+    );
+    expect(markup).toContain("Choose status");
+    expect(markup).toContain('value="planning"');
+    expect(markup).toContain('value="active"');
+    expect(markup).toContain('value="completed"');
   });
 });

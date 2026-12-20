@@ -15,6 +15,7 @@ export interface ProjectDocument extends Document<string> {
   code: string;
   address?: string;
   status: ProjectStatus;
+  statusBeforeArchive?: Exclude<ProjectStatus, "archived">;
   isDemoSeed: boolean;
   usZipCode: string;
   usStateCode: string;
@@ -123,6 +124,10 @@ const projectSchema = new Schema<ProjectDocument>(
       enum: ["planning", "active", "completed", "archived"],
       default: "planning",
       index: true,
+    },
+    statusBeforeArchive: {
+      type: String,
+      enum: ["planning", "active", "completed"],
     },
     isDemoSeed: { type: Boolean, required: true, default: false },
     usZipCode: { type: String, required: true },

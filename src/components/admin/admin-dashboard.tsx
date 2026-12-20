@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   createColumnHelper,
   tableFeatures,
@@ -11,10 +12,19 @@ import type {
   LaborCostResult,
   ProjectReportResponse,
 } from "@/services/project-cost-report";
+import type { ProjectStatus } from "@/lib/models/project";
 
 export interface AdminDashboardReport extends ProjectReportResponse {
   isDemoSeed: boolean;
+  statusBeforeArchive?: Exclude<ProjectStatus, "archived">;
 }
+
+type RestorableProjectStatus = Exclude<ProjectStatus, "archived">;
+const restorableProjectStatuses: RestorableProjectStatus[] = [
+  "planning",
+  "active",
+  "completed",
+];
 
 const tableFeaturesConfig = tableFeatures({});
 const column = createColumnHelper<
@@ -26,22 +36,28 @@ const columns = column.columns([
     id: "project",
     header: "Project",
     cell: ({ row }) => (
-      <Link
-        href={`/admin/projects/${encodeURIComponent(row.original.project.id)}`}
-        className="font-medium text-foreground hover:text-primary"
-      >
-        <span className="flex items-center gap-2">
-          {row.original.project.name}
-          {row.original.isDemoSeed ? (
-            <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Demo
-            </span>
-          ) : null}
-        </span>
-        <span className="mt-1 block text-xs text-muted-foreground">
-          {row.original.project.code}
-        </span>
-      </Link>
+      <div className="space-y-2">
+        <Link
+          href={`/admin/projects/${encodeURIComponent(row.original.project.id)}`}
+          className="font-medium text-foreground hover:text-primary"
+        >
+          <span className="flex items-center gap-2">
+            {row.original.project.name}
+            {row.original.isDemoSeed ? (
+              <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Demo
+              </span>
+            ) : null}
+          </span>
+          <span className="mt-1 block text-xs text-muted-foreground">
+            {row.original.project.code}
+          </span>
+        </Link>
+        <ProjectStatusAction
+          key={row.original.project.id}
+          report={row.original}
+        />
+      </div>
     ),
   }),
   column.accessor((report) => report.project.status, {
@@ -170,6 +186,128 @@ function CostValue({ result }: { result: LaborCostResult }) {
   );
 }
 
+function ProjectStatusAction({
+  report,
+}: {
+  report: AdminDashboardReport;
+}) {
+  const router = useRouter();
+  const [restoreStatus, setRestoreStatus] =
+    useState<RestorableProjectStatus | "">("");
+  const [isUpdating, setIsUpdating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const isArchived = report.project.status === "archived";
+  const needsRestoreStatus = isArchived && !report.statusBeforeArchive;
+
+  async function updateProjectStatus(): Promise<void> {
+    if (
+      !isArchived &&
+      !window.confirm(
+        `Archive "${report.project.name}"? Project history and linked records will be preserved.`,
+      )
+    ) {
+      return;
+    }
+
+    if (needsRestoreStatus && !restoreStatus) {
+      setError("Choose a status before restoring this project.");
+      return;
+    }
+
+    setIsUpdating(true);
+    setError(null);
+    try {
+      const response = await fetch(
+        `/api/admin/projects/${encodeURIComponent(report.project.id)}/status`,
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(
+            isArchived
+              ? {
+                  action: "restore",
+                  ...(report.statusBeforeArchive
+                    ? {}
+                    : { restoreStatus }),
+                }
+              : { action: "archive" },
+          ),
+        },
+      );
+      let body: unknown;
+      try {
+        body = await response.json();
+      } catch {
+        throw new Error("The server returned an invalid project status response.");
+      }
+      if (!response.ok) {
+        const message =
+          typeof body === "object" &&
+          body !== null &&
+          "error" in body &&
+          typeof body.error === "string"
+            ? body.error
+            : "Unable to update project status.";
+        throw new Error(message);
+      }
+
+      setRestoreStatus("");
+      router.refresh();
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Unable to update project status.",
+      );
+    } finally {
+      setIsUpdating(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {needsRestoreStatus ? (
+        <select
+          aria-label={`Restore ${report.project.name} to status`}
+          value={restoreStatus}
+          onChange={(event) => {
+            const nextStatus = restorableProjectStatuses.find(
+              (status) => status === event.target.value,
+            );
+            setRestoreStatus(nextStatus ?? "");
+          }}
+          className="h-8 rounded-md border border-input bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <option value="">Choose status</option>
+          {restorableProjectStatuses.map((status) => (
+            <option key={status} value={status}>
+              {status.charAt(0).toUpperCase() + status.slice(1)}
+            </option>
+          ))}
+        </select>
+      ) : isArchived && report.statusBeforeArchive ? (
+        <span className="text-xs text-muted-foreground">
+          Restores to {report.statusBeforeArchive}
+        </span>
+      ) : null}
+      <button
+        type="button"
+        aria-label={`${isArchived ? "Restore" : "Archive"} ${report.project.name}`}
+        disabled={isUpdating || (needsRestoreStatus && !restoreStatus)}
+        onClick={() => void updateProjectStatus()}
+        className="inline-flex min-h-8 items-center justify-center rounded-md border border-input px-2.5 text-xs font-medium text-foreground hover:bg-muted disabled:cursor-wait disabled:opacity-50"
+      >
+        {isUpdating ? "Saving..." : isArchived ? "Restore" : "Archive"}
+      </button>
+      {error ? (
+        <p role="alert" className="basis-full text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function AdminDashboard({
   reports,
 }: {
@@ -226,9 +364,10 @@ export function AdminDashboard({
           <div>
             <h3 className="text-lg font-semibold">Project portfolio</h3>
             <p className="mt-1 text-sm text-muted-foreground">
-              Project-level labor and cost status. Cost changes compare the
-              latest seven days with the prior seven days in each project&apos;s
-              time zone.
+              Review project labor and cost status, archive projects without
+              deleting their records, and restore them from the Archived filter.
+              Cost changes compare the latest seven days with the prior seven
+              days in each project&apos;s time zone.
             </p>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row">

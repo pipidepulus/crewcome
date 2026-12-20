@@ -14,7 +14,7 @@ export default async function AdminPage() {
 
   const projects = await Project.find({ companyId: principal.companyId })
     .select(
-      "_id name code status timeZone isDemoSeed laborRatesUsd",
+      "_id name code status statusBeforeArchive timeZone isDemoSeed laborRatesUsd",
     )
     .lean();
 
@@ -74,6 +74,9 @@ export default async function AdminPage() {
       now,
     }),
     isDemoSeed: project.isDemoSeed,
+    ...(project.statusBeforeArchive
+      ? { statusBeforeArchive: project.statusBeforeArchive }
+      : {}),
   }));
 
   return <AdminDashboard reports={reports} />;

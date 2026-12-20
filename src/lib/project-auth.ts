@@ -1,5 +1,6 @@
 import { AuthorizationError, requireCompanyRole } from "./auth";
 import type { CompanyRole, AuthorizationPrincipal } from "./auth";
+import type { ProjectStatus } from "./models/project";
 
 export interface ProjectAccessRepository {
   findCompany(companyId: string): Promise<{ id: string } | null>;
@@ -8,6 +9,7 @@ export interface ProjectAccessRepository {
     companyId: string;
     supervisorId: string;
     assignedWorkerIds: string[];
+    status: ProjectStatus;
   } | null>;
   findProfile(clerkUserId: string, companyId: string): Promise<{
     id: string;
@@ -55,6 +57,12 @@ export async function requireProjectAccess(
           project.assignedWorkerIds.includes(profile.id);
       if (!assigned) {
         throw new AuthorizationError("FORBIDDEN", "Project assignment is required");
+      }
+      if (project.status === "archived") {
+        throw new AuthorizationError(
+          "FORBIDDEN",
+          "Archived projects are not available in the Field workspace.",
+        );
       }
     }
 

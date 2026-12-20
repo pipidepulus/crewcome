@@ -46,12 +46,17 @@ const guides: ManualGuide[] = [
       {
         title: "Set up a jobsite in the wizard",
         description:
-          "Start a project and follow the wizard in order: project details and address; site map, perimeter and optional named sub-zones; one supervisor and assigned workers; hourly USD labor rates; work packages; final review. Use Locate on map to find the site and its time zone. Finish perimeter or sub-zone drawing before continuing. Existing project settings use the same steps, show the saved boundary at its site, and only add points after you choose an edit action.",
+          "Start a project and follow the wizard in order: project details and address; site map, perimeter and optional named sub-zones; one supervisor, assigned workers and hourly USD labor rates; work-package definitions; daily labor schedule; final review. Use Locate on map to find the site and its time zone. Finish perimeter or sub-zone drawing before continuing. Existing project settings use the same steps, show the saved boundary at its site, and only add points after you choose an edit action.",
       },
       {
-        title: "Configure packages and maintain the project",
+        title: "Archive or restore a project",
         description:
-          "Open project settings to resume the same wizard. In Work packages, enter each package's name, unit, planned quantity, target labor hours and activity dates; select a worker type or sub-zone when applicable. Check that the selected unit matches the work, then review and finish setup.",
+          "From the Admin project portfolio, choose Archive to remove an outdated jobsite from active navigation without deleting its project or linked records. Use the Archived status filter to review its history and choose Restore. Newly archived projects return to their previous status; for a legacy archive without a saved status, choose planning, active, or completed. Supervisors and workers cannot access archived projects.",
+      },
+      {
+        title: "Define work packages and schedule the crew",
+        description:
+          "Open project settings to resume the same wizard. Define each package's name, unit, planned quantity, target labor hours, activity window, worker type and sub-zone as applicable. Target labor hours are total person-hours, not elapsed duration. In the separate daily schedule step, assign project workers to explicit work dates and hours. Each worker's combined daily plan across packages must stay within the project limit, which defaults to 8 hours. Activity windows do not create worker assignments. Resolve missing package coverage and capacity conflicts before final review.",
       },
       {
         title: "Review attendance and labor costs",

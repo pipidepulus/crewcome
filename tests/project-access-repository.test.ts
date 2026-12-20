@@ -57,12 +57,27 @@ describe("MongoDB project access repository", () => {
 
   it("loads the project assignment by its server-stored identifier", async () => {
     database.findOne.mockResolvedValue({
-      _id: "project_1", companyId: "company_1", supervisorId: "profile_1", assignedWorkerIds: ["profile_2"],
+      _id: "project_1",
+      companyId: "company_1",
+      supervisorId: "profile_1",
+      assignedWorkerIds: ["profile_2"],
+      status: "active",
     });
     await expect(projectAccessRepository.findProject("project_1")).resolves.toEqual({
-      id: "project_1", companyId: "company_1", supervisorId: "profile_1", assignedWorkerIds: ["profile_2"],
+      id: "project_1",
+      companyId: "company_1",
+      supervisorId: "profile_1",
+      assignedWorkerIds: ["profile_2"],
+      status: "active",
     });
-    expect(database.findOne).toHaveBeenCalledWith({ _id: "project_1" }, expect.any(Object));
+    expect(database.findOne).toHaveBeenCalledWith(
+      { _id: "project_1" },
+      {
+        projection: expect.objectContaining({
+          status: 1,
+        }),
+      },
+    );
   });
 
   it("returns no record without inventing access data", async () => {

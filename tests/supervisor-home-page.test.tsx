@@ -92,6 +92,7 @@ describe("supervisor project selection page", () => {
     expect(persistence.projectFind).toHaveBeenCalledWith({
       companyId: "company-1",
       supervisorId: "profile-supervisor",
+      status: { $ne: "archived" },
     });
     expect(persistence.userProfileFindOne).toHaveBeenCalledWith({
       _id: "profile-supervisor",

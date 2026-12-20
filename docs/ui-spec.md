@@ -32,7 +32,7 @@ access.
 
 | Route | Key Components & Features |
 |---|---|
-| `/admin` | **Company Project Portfolio**: Default Admin landing page. Show a searchable, status-filtered table with one row per company project and the columns Project, Status, Approved LH, Planned cost, Actual cost, and 7-day cost change. Selecting a project opens its project workspace. Keep executive KPI cards and the planned-vs-actual chart off this entry screen. |
+| `/admin` | **Company Project Portfolio**: Default Admin landing page. Show a searchable, status-filtered table with one row per company project and the columns Project, Status, Approved LH, Planned cost, Actual cost, and 7-day cost change. Include archive and restore actions in each row. Selecting a project opens its project workspace. Keep executive KPI cards and the planned-vs-actual chart off this entry screen. |
 | `/admin/crew` | **Company Crew**: List company admins, supervisors, and workers; pre-register supervisors and workers by verified email, require a catalog trade for workers, and manage role and active status. Clerk emails an invitation after profile creation; admins can resend invitations to active, unlinked profiles. Accepting the invitation returns the person to Crewcome's `/sign-up` page, where the verified email links the saved profile and the person is sent to their workspace. Pending profiles can be assigned before their first PWA login. |
 | `/admin/projects/new` & `/admin/projects/[id]/settings` | **Project Builder**: Form for project metadata (`address`, `usZipCode`, `usStateCode`), optional Nominatim `Locate on map` lookup with a temporary reference marker and read-only derived time zone, and an **Interactive MapLibre + OpenFreeMap Polygon Editor** (draw outer perimeter & named sub-zones). Shows OpenStreetMap and Esri attribution. The ordered wizard includes project details, site map and zones, crew and rates, work-package definitions, daily labor scheduling, and final review. Package definitions include `unit`, `plannedQuantity`, total person-hour `targetHours`, `primaryWorkerType`, and `subZoneId`; schedule entries explicitly assign a project worker to a work date and planned hours. Validate worker assignment/type, package-hour coverage, and each worker's combined daily hours across packages against a configurable per-worker limit (initial default: 8 hours). Activity windows remain references and never generate schedule entries. |
 | `/admin/projects/[id]` | **Project Execution View**: Interactive MapLibre view of site pins, Work Package plan table with native units (actual production quantities are currently unavailable in Admin), Planned vs Actual Direct Cost (USD) breakdown, supervisor attendance approval and allocation, and **Deep AI Audit (`gpt-6-luna`)** trigger button. Other field monitoring is read-only. |
@@ -41,6 +41,14 @@ access.
 
 Price-research snapshots document web-listed results and source links. They are
 not purchase records, supplier-issued quotes, or order confirmations.
+
+Archiving changes only project status; it preserves the project and all linked
+attendance, production, GPS, and cost history. New archives restore to their
+saved status. A legacy archive without a saved status requires an Admin to
+choose `planning`, `active`, or `completed`. Archived projects remain available
+in the Admin portfolio's Archived filter but are omitted from active project
+navigation and unavailable to supervisors and workers, including through
+project APIs.
 
 The Project Builder requires a site address and displays the time zone derived
 from its geocoded location as read-only. The server independently derives the
@@ -76,8 +84,8 @@ reconciliation, correction, and audit controls as the worker workflow.
 
 | Route | Key Components & Features |
 |---|---|
-| `/supervisor` | Verifies the current supervisor role and profile, then redirects when exactly one jobsite is assigned, lists only assigned jobsites when there are multiple, or shows an empty state when none are assigned. |
-| `/supervisor/jobsites/[id]` | **Daily Field Command** with server-checked project assignment and four responsive tabs:<br>1. **Map**: MapLibre GL JS + OpenFreeMap showing the perimeter, named sub-zones, and submitted attendance/production GPS points (`Green` = verified, `Amber` = low accuracy, `Red` = outside perimeter). The accuracy threshold is project-configured and cannot exceed 50m. If both flags apply, amber is primary and both flags remain visible.<br>2. **Attendance**: Project-local work-date filter and worker daily attendance review. Show optional check-in/out timestamps and GPS flags when present. Approve, adjust hours, or reject eligible worker records with a mandatory reason; show the persisted before/after audit history. The supervisor's own record is excluded and reviewed by an admin.<br>3. **Hours Allocation**: TanStack Table of approved worker records with per-worker Work Package allocation editor and bottom-sticky reconciliation: `Approved LH = Allocated LH + Unallocated LH`. The supervisor cannot allocate their own hours.<br>4. **Production**: Pending worker reports for the selected date, with quantity, notes, GPS flags, uploaded photos, and existing `photoUrl` links when present. Validate, optionally adjust quantity, or reject. |
+| `/supervisor` | Verifies the current supervisor role and profile, then redirects when exactly one non-archived jobsite is assigned, lists only assigned non-archived jobsites when there are multiple, or shows an empty state when none are available. |
+| `/supervisor/jobsites/[id]` | **Daily Field Command** with server-checked project assignment; archived projects are denied by the shared project-access guard. Four responsive tabs:<br>1. **Map**: MapLibre GL JS + OpenFreeMap showing the perimeter, named sub-zones, and submitted attendance/production GPS points (`Green` = verified, `Amber` = low accuracy, `Red` = outside perimeter). The accuracy threshold is project-configured and cannot exceed 50m. If both flags apply, amber is primary and both flags remain visible.<br>2. **Attendance**: Project-local work-date filter and worker daily attendance review. Show optional check-in/out timestamps and GPS flags when present. Approve, adjust hours, or reject eligible worker records with a mandatory reason; show the persisted before/after audit history. The supervisor's own record is excluded and reviewed by an admin.<br>3. **Hours Allocation**: TanStack Table of approved worker records with per-worker Work Package allocation editor and bottom-sticky reconciliation: `Approved LH = Allocated LH + Unallocated LH`. The supervisor cannot allocate their own hours.<br>4. **Production**: Pending worker reports for the selected date, with quantity, notes, GPS flags, uploaded photos, and existing `photoUrl` links when present. Validate, optionally adjust quantity, or reject. |
 
 ### Current implementation and pending punch flow
 
@@ -110,7 +118,7 @@ See [daily hours reconciliation](data-models.md#daily-hours-reconciliation).
 
 | Route | Key Components & Features |
 |---|---|
-| `/field` | **Shift & Action Hub**: Shows assigned jobsite, current shift state (`Not Clocked In` / `Clocked In at HH:MM`), offline sync indicator (`Pending Sync: N` via IndexedDB), and two primary buttons: **Clock In / Clock Out** and **Log Production**. |
+| `/field` | **Shift & Action Hub**: Shows assigned active jobsite, current shift state (`Not Clocked In` / `Clocked In at HH:MM`), offline sync indicator (`Pending Sync: N` via IndexedDB), and two primary buttons: **Clock In / Clock Out** and **Log Production**. Archived projects are excluded from the list and blocked by the shared project-access guard for direct field/API requests. |
 | `/field/punch` | **On-Demand GPS Punch**: Requests `navigator.geolocation.getCurrentPosition({ enableHighAccuracy: true })` on submit. Shows live accuracy (`±12m`) & local Turf.js preview (`In Zone` / `Outside Perimeter`). If outside or low accuracy, prompts optional short note instead of blocking. |
 | `/field/report` | **Production Report + AI Quick Entry**: Select Work Package, enter quantity (in package's native unit), optional camera capture (`capture="environment"`), and optional **AI Quick Fill** input where worker types/dictates a note and `gpt-6-luna` fills a draft for one-tap confirmation. |
 
