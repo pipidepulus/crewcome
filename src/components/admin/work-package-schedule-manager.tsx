@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
+  getDailyCapacityIssueForScheduleAddition,
   getWorkPackageLaborPlanIssues,
   type WorkPackageLaborPlanIssue,
   type WorkPackageLaborPlan,
@@ -109,6 +110,8 @@ function PackageScheduleEditor({
   schedule,
   isDirty,
   workers,
+  maxDailyHoursPerWorker,
+  validateScheduleAddition,
   onScheduleChange,
   onSaved,
 }: {
@@ -117,6 +120,10 @@ function PackageScheduleEditor({
   schedule: WorkPackageLaborAssignment[];
   isDirty: boolean;
   workers: ScheduleWorker[];
+  maxDailyHoursPerWorker: number;
+  validateScheduleAddition: (
+    assignment: WorkPackageLaborAssignment,
+  ) => string | null;
   onScheduleChange: (schedule: WorkPackageLaborAssignment[]) => void;
   onSaved: (
     packageId: string,
@@ -143,10 +150,14 @@ function PackageScheduleEditor({
       return;
     }
 
-    onScheduleChange([
-      ...schedule,
-      { workerId, workDate, plannedHours: hours },
-    ]);
+    const assignment = { workerId, workDate, plannedHours: hours };
+    const capacityError = validateScheduleAddition(assignment);
+    if (capacityError) {
+      setErrorMessage(capacityError);
+      return;
+    }
+
+    onScheduleChange([...schedule, assignment]);
     setWorkDate("");
     setPlannedHours("8");
   }
@@ -242,11 +253,12 @@ function PackageScheduleEditor({
                 </span>
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    setErrorMessage(null);
                     onScheduleChange(
                       schedule.filter((_, itemIndex) => itemIndex !== index),
-                    )
-                  }
+                    );
+                  }}
                   className="text-xs font-semibold text-destructive hover:underline"
                 >
                   Remove
@@ -304,11 +316,11 @@ function PackageScheduleEditor({
             <input
               type="number"
               min="0.25"
-              max="24"
               step="0.25"
               required
               value={plannedHours}
               onChange={(event) => setPlannedHours(event.target.value)}
+              max={Math.min(24, maxDailyHoursPerWorker)}
               className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm tabular-nums"
             />
           </label>
@@ -364,19 +376,41 @@ export function WorkPackageScheduleManager({
   function getIssues(
     schedules: Record<string, WorkPackageLaborAssignment[]>,
   ): WorkPackageLaborPlanIssue[] {
-    const plans: WorkPackageLaborPlan[] = workPackages.map((workPackage) => ({
+    return getWorkPackageLaborPlanIssues({
+      workPackages: getPlans(schedules),
+      workers,
+      assignedWorkerIds,
+      maxDailyHoursPerWorker,
+    });
+  }
+
+  function getPlans(
+    schedules: Record<string, WorkPackageLaborAssignment[]>,
+  ): WorkPackageLaborPlan[] {
+    return workPackages.map((workPackage) => ({
       id: workPackage.id,
       name: workPackage.name,
       targetHours: workPackage.targetHours,
       primaryWorkerType: workPackage.primaryWorkerType,
       laborSchedule: schedules[workPackage.id] ?? [],
     }));
-    return getWorkPackageLaborPlanIssues({
-      workPackages: plans,
+  }
+
+  function getScheduleAdditionError(
+    packageId: string,
+    assignment: WorkPackageLaborAssignment,
+  ): string | null {
+    const issue = getDailyCapacityIssueForScheduleAddition({
+      workPackages: getPlans(draftSchedules),
       workers,
       assignedWorkerIds,
       maxDailyHoursPerWorker,
+      packageId,
+      assignment,
     });
+    return issue
+      ? describeIssue(issue, workPackagesById, workersById)
+      : null;
   }
 
   function hasUnsavedChanges(
@@ -477,7 +511,11 @@ export function WorkPackageScheduleManager({
                     savedSchedules[workPackage.id] ?? [],
                   )
                 }
+                maxDailyHoursPerWorker={maxDailyHoursPerWorker}
                 workers={workers.filter(({ id }) => assignedIds.has(id))}
+                validateScheduleAddition={(assignment) =>
+                  getScheduleAdditionError(workPackage.id, assignment)
+                }
                 onScheduleChange={(nextSchedule) =>
                   updateSchedule(workPackage.id, nextSchedule)
                 }

@@ -236,3 +236,52 @@ export function getWorkPackageLaborPlanIssues({
 
   return issues;
 }
+
+export function getDailyCapacityIssueForScheduleAddition({
+  workPackages,
+  workers,
+  assignedWorkerIds,
+  maxDailyHoursPerWorker,
+  packageId,
+  assignment,
+}: {
+  workPackages: readonly WorkPackageLaborPlan[];
+  workers: readonly WorkPackagePlanWorker[];
+  assignedWorkerIds: readonly string[];
+  maxDailyHoursPerWorker: number;
+  packageId: string;
+  assignment: WorkPackageLaborAssignment;
+}): Extract<
+  WorkPackageLaborPlanIssue,
+  { code: "daily-capacity-exceeded" }
+> | undefined {
+  if (!workPackages.some((workPackage) => workPackage.id === packageId)) {
+    throw new Error(
+      "Cannot validate a schedule addition for an unknown work package.",
+    );
+  }
+
+  const candidateWorkPackages = workPackages.map((workPackage) =>
+    workPackage.id === packageId
+      ? {
+          ...workPackage,
+          laborSchedule: [...(workPackage.laborSchedule ?? []), assignment],
+        }
+      : workPackage,
+  );
+  const capacityIssue = getWorkPackageLaborPlanIssues({
+    workPackages: candidateWorkPackages,
+    workers,
+    assignedWorkerIds,
+    maxDailyHoursPerWorker,
+  }).find(
+    (issue) =>
+      issue.code === "daily-capacity-exceeded" &&
+      issue.workerId === assignment.workerId &&
+      issue.workDate === assignment.workDate,
+  );
+
+  return capacityIssue?.code === "daily-capacity-exceeded"
+    ? capacityIssue
+    : undefined;
+}

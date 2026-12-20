@@ -52,6 +52,7 @@ describe("work package schedule manager", () => {
     expect(markup).toContain("Assigned worker");
     expect(markup).toContain("Work date");
     expect(markup).toContain("Planned hours");
+    expect(markup).toContain('max="8"');
   });
 
   it("shows cross-package daily capacity conflicts for a worker", () => {

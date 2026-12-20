@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { getWorkPackageLaborPlanIssues } from "../src/lib/work-package-capacity";
+import {
+  getDailyCapacityIssueForScheduleAddition,
+  getWorkPackageLaborPlanIssues,
+} from "../src/lib/work-package-capacity";
 
 const assignedWorkers = [
   {
@@ -164,6 +167,51 @@ describe("work-package labor plan validation", () => {
       scheduledHours: 9,
       maxDailyHoursPerWorker: 8,
       packageIds: ["package_1", "package_2"],
+    });
+  });
+
+  it("rejects adding a second 8-hour package assignment for the same worker and date", () => {
+    const issue = getDailyCapacityIssueForScheduleAddition({
+      workPackages: [
+        {
+          id: "site-pre-test",
+          name: "Site Pre Test",
+          targetHours: 40,
+          primaryWorkerType: "general_laborer",
+          laborSchedule: [
+            {
+              workerId: "worker_1",
+              workDate: "2026-12-20",
+              plannedHours: 8,
+            },
+          ],
+        },
+        {
+          id: "paint",
+          name: "Paint",
+          targetHours: 40,
+          primaryWorkerType: "general_laborer",
+          laborSchedule: [],
+        },
+      ],
+      packageId: "paint",
+      assignment: {
+        workerId: "worker_1",
+        workDate: "2026-12-20",
+        plannedHours: 8,
+      },
+      workers: assignedWorkers,
+      assignedWorkerIds,
+      maxDailyHoursPerWorker: 8,
+    });
+
+    expect(issue).toEqual({
+      code: "daily-capacity-exceeded",
+      workerId: "worker_1",
+      workDate: "2026-12-20",
+      scheduledHours: 16,
+      maxDailyHoursPerWorker: 8,
+      packageIds: ["site-pre-test", "paint"],
     });
   });
 
