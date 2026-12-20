@@ -86,4 +86,62 @@ describe("admin role boundary", () => {
       },
     });
   });
+
+  it("uses the admin profile name as the workspace label before the role", async () => {
+    mocks.requireCompanyRole.mockResolvedValue({
+      role: "admin",
+      companyId: "company_1",
+      userId: "clerk_user_1",
+      name: "Riley Admin",
+      email: "riley@example.com",
+    });
+    mocks.projectFind.mockReturnValue({
+      select: () => ({
+        sort: () => ({
+          lean: async () => [],
+        }),
+      }),
+    });
+
+    const layout = await AdminLayout({ children: null });
+
+    expect(layout).toMatchObject({
+      props: {
+        identity: {
+          name: "Riley Admin",
+          email: "riley@example.com",
+          role: "Admin",
+        },
+      },
+    });
+  });
+
+  it("uses the admin email when the profile name only repeats the role", async () => {
+    mocks.requireCompanyRole.mockResolvedValue({
+      role: "admin",
+      companyId: "company_1",
+      userId: "clerk_user_1",
+      name: "Admin",
+      email: "riley@example.com",
+    });
+    mocks.projectFind.mockReturnValue({
+      select: () => ({
+        sort: () => ({
+          lean: async () => [],
+        }),
+      }),
+    });
+
+    const layout = await AdminLayout({ children: null });
+
+    expect(layout).toMatchObject({
+      props: {
+        identity: {
+          name: "riley@example.com",
+          email: "riley@example.com",
+          role: "Admin",
+        },
+      },
+    });
+  });
 });

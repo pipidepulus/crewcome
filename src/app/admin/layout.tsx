@@ -32,8 +32,14 @@ export default async function AdminLayout({
   }));
   const email = principal.email?.trim() ?? "";
   const profileName = principal.name?.trim();
+  const name =
+    profileName &&
+    profileName !== principal.userId &&
+    profileName.toLowerCase() !== "admin"
+      ? profileName
+      : email || "Admin";
   const identity: SessionIdentity = {
-    name: email || (profileName && profileName !== principal.userId ? profileName : "Admin"),
+    name,
     email,
     role: "Admin",
   };
