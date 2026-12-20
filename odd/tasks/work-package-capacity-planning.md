@@ -20,7 +20,7 @@ Acceptance:
 ### S2 — Archive and restore projects without deleting data
 User request: "Yo lo apruebo para implementar, lo mejor es borrar este proyecto actual y hacemos uno nuevo. Me acabo de dar cuenta que no hay un botón para borrar el proyecto. Toma en cuenta eso para esta implementación que vamos a ejecutar."
 
-Accepted selections: `archive_only`; `block_field`.
+Accepted selections: `archive_only`; `block_field`; `previous`; `admin_choice`.
 
 Acceptance:
 - Provide an Admin archive action and a restore action. Archiving changes project status; it never hard-deletes the project or linked records.
@@ -35,7 +35,7 @@ Acceptance:
 ## Tasks
 
 - T1 — S1; route: inline; status: partial; risk: items 3 and 4 (new persisted schedule contract and cross-package worker-capacity concurrency); focused tests pass (30/30), including the 8.001-hour regression case; typecheck passes; isolated commit verification passes; replica-set contention test unavailable because no local replica-set URI, `mongod`, or `mongosh` is available; commit: `690d3fb`.
-- T2 — S2; route: inline; status: complete; risk: item 2 (role-based access to archived projects); focused tests pass (53/53), independent authorization probe passes (5 current cases; the two archived-field denial cases fail on baseline as expected), typecheck passes, and full suite passes (581 tests; 12 skipped); commit: pending.
+- T2 — S2; route: inline; status: complete; risk: item 2 (role-based access to archived projects); focused tests pass (53/53), independent authorization probe passes (5 current cases; the two archived-field denial cases fail on baseline as expected), typecheck passes, and isolated full suite passes (92 files passed, 4 skipped; 582 tests passed, 12 skipped); commit: `7308985`.
 
 ## Log
 
@@ -53,3 +53,4 @@ Acceptance:
 - L12 — User selected `admin_choice`: an already-archived project without saved prior status requires an Admin to select `planning`, `active`, or `completed` during restoration.
 - L13 — T2's independent isolated authorization probe passed all five current-project cases: active supervisor and worker access, Admin access to archived history, and supervisor/worker denial for archived projects. The same two archived-field denial cases failed on baseline as expected. The verifier's typecheck passed; this probe did not cover archive/restore route behavior or navigation.
 - L14 — Rechecked the reported sub-cent capacity bypass: current validation flags a worker scheduled for 8.001 hours against an 8-hour cap. Added an exact regression case; the focused T1 suite passed 30 tests, the focused T2 suite passed 53 tests, and typecheck passed. T1 remains partial because MongoDB replica-set contention could not be exercised locally.
+- L15 — T2 work-unit commit `7308985` contains the Admin archive/restore flow, archived-project access denial, tests, and docs. Its isolated full suite passed (92 files, 4 skipped; 582 tests, 12 skipped) and typecheck passed. No remote operation was performed. T1 remains partial solely because the live MongoDB replica-set concurrency test is unavailable in this environment.
