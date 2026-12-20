@@ -10,6 +10,7 @@ import { Project } from "../../../../../lib/models/project";
 import { UserProfile } from "../../../../../lib/models/user-profile";
 import { WorkPackage } from "../../../../../lib/models/work-package";
 import { requireProjectAccess } from "../../../../../lib/project-auth";
+import { getWorkPackageLaborPlanIssues } from "../../../../../lib/work-package-capacity";
 
 export const dynamic = "force-dynamic";
 
@@ -27,8 +28,12 @@ export default async function AdminProjectSettingsPage({
         Record<string, string | string[] | undefined>
       >({}),
   ]);
-  const initialStep: ProjectSetupStep =
-    query.step === "packages" ? "packages" : "details";
+  const requestedStep: ProjectSetupStep =
+    query.step === "packages" ||
+    query.step === "schedule" ||
+    query.step === "review"
+      ? query.step
+      : "details";
   const access = await requireProjectAccess(
     id,
     ["admin"],
@@ -99,11 +104,30 @@ export default async function AdminProjectSettingsPage({
         ? { primaryWorkerType: workPackage.primaryWorkerType }
         : {}),
       ...(workPackage.subZoneId ? { subZoneId: workPackage.subZoneId } : {}),
+      laborSchedule: workPackage.laborSchedule ?? [],
       activityWindowStart: workPackage.activityWindowStart.toISOString(),
       activityWindowEnd: workPackage.activityWindowEnd.toISOString(),
       updatedAt: workPackage.updatedAt.toISOString(),
     }),
   );
+  const scheduleIssues = getWorkPackageLaborPlanIssues({
+    workPackages: managerWorkPackages.map((workPackage) => ({
+      id: workPackage.id,
+      name: workPackage.name,
+      targetHours: workPackage.targetHours,
+      primaryWorkerType: workPackage.primaryWorkerType,
+      laborSchedule: workPackage.laborSchedule ?? [],
+    })),
+    workers: teamProfiles
+      .filter(({ role }) => role === "worker")
+      .map(({ id, trade, workerType }) => ({ id, trade, workerType })),
+    assignedWorkerIds: project.assignedWorkerIds,
+    maxDailyHoursPerWorker: project.maxDailyHoursPerWorker ?? 8,
+  });
+  const initialStep =
+    requestedStep === "review" && scheduleIssues.length > 0
+      ? "schedule"
+      : requestedStep;
 
   return (
     <div className="space-y-10">
@@ -127,6 +151,7 @@ export default async function AdminProjectSettingsPage({
             geometry,
           })),
           laborRatesUsd: project.laborRatesUsd,
+          maxDailyHoursPerWorker: project.maxDailyHoursPerWorker ?? 8,
           updatedAt: project.updatedAt.toISOString(),
         }}
         initialStep={initialStep}

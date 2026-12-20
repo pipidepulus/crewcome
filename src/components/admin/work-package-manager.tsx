@@ -7,6 +7,7 @@ import {
   formatWorkerTypeLabel,
   type WorkerType,
 } from "@/lib/worker-types";
+import type { WorkPackageLaborAssignment } from "@/lib/models/work-package";
 
 type WorkPackageUnit = "CY" | "SF" | "ST" | "LF" | "EA";
 
@@ -18,6 +19,7 @@ export interface AdminWorkPackage {
   targetHours: number;
   primaryWorkerType?: WorkerType;
   subZoneId?: string;
+  laborSchedule?: WorkPackageLaborAssignment[];
   activityWindowStart: string;
   activityWindowEnd: string;
   updatedAt: string;
@@ -227,7 +229,7 @@ function WorkPackageEditor({
           </select>
         </label>
         <label className="space-y-1.5 text-sm font-medium">
-          Activity start
+          Reference window start
           <input
             name="activityWindowStart"
             type="date"
@@ -237,7 +239,7 @@ function WorkPackageEditor({
           />
         </label>
         <label className="space-y-1.5 text-sm font-medium">
-          Activity end
+          Reference window end
           <input
             name="activityWindowEnd"
             type="date"
@@ -303,8 +305,9 @@ export function WorkPackageManager({
         </p>
         <h2 className="text-2xl font-semibold tracking-tight">Work packages</h2>
         <p className="max-w-2xl text-sm text-muted-foreground">
-          Define planned quantities, labor targets, and activity windows for
-          this project.
+          Define package scope, primary worker type, target labor hours, and
+          reference activity windows. Daily worker assignments are planned in
+          the next step.
         </p>
       </header>
       {successMessage ? (

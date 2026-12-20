@@ -10,10 +10,12 @@ import {
   type ProjectDocument,
 } from "../../../../../lib/models/project";
 import { UserProfile } from "../../../../../lib/models/user-profile";
+import { WorkPackage } from "../../../../../lib/models/work-package";
 import {
   lockNewProjectCrewAssignments,
   ProjectCrewAssignmentConflict,
 } from "../../../../../lib/project-crew-assignment";
+import { getWorkPackageLaborPlanIssues } from "../../../../../lib/work-package-capacity";
 import {
   isWorkerType,
   projectConfigurationSchema,
@@ -155,6 +157,46 @@ export async function PATCH(
             session,
           });
 
+          const currentDailyLimit = project.maxDailyHoursPerWorker ?? 8;
+          const workerAssignmentsChanged =
+            workerIds.length !== project.assignedWorkerIds.length ||
+            workerIds.some((workerId) => !existingWorkerIds.has(workerId));
+          if (
+            workerAssignmentsChanged ||
+            input.maxDailyHoursPerWorker !== currentDailyLimit
+          ) {
+            const workPackages = await WorkPackage.find({
+              projectId: access.projectId,
+            })
+              .session(session)
+              .lean();
+            const capacityIssue = getWorkPackageLaborPlanIssues({
+              workPackages: workPackages.map((workPackage) => ({
+                id: workPackage._id.toString(),
+                name: workPackage.name,
+                targetHours: workPackage.targetHours,
+                primaryWorkerType: workPackage.primaryWorkerType,
+                laborSchedule: workPackage.laborSchedule ?? [],
+              })),
+              workers: workers.map((worker) => ({
+                id: worker._id.toString(),
+                trade: worker.trade,
+                workerType: worker.workerType,
+              })),
+              assignedWorkerIds: workerIds,
+              maxDailyHoursPerWorker: input.maxDailyHoursPerWorker,
+            }).find((issue) => issue.code !== "package-under-scheduled");
+            if (capacityIssue) {
+              return Response.json(
+                {
+                  error:
+                    "Existing work-package schedules conflict with the new crew or daily capacity. Adjust the schedules before saving project settings.",
+                },
+                { status: 409 },
+              );
+            }
+          }
+
           const now = new Date();
           const changedLaborRates: Array<{
             workerType: keyof typeof laborRatesUsd;
@@ -187,6 +229,7 @@ export async function PATCH(
               assignedWorkerIds: workerIds,
               geofence: input.geofence,
               gpsAccuracyThresholdMeters: input.gpsAccuracyThresholdMeters,
+              maxDailyHoursPerWorker: input.maxDailyHoursPerWorker,
               subZones: input.subZones,
               laborRatesUsd,
             },

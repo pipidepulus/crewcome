@@ -28,6 +28,8 @@ export interface ProjectDocument extends Document<string> {
   assignedWorkerIds: string[];
   geofence: ProjectPolygon;
   gpsAccuracyThresholdMeters: number;
+  maxDailyHoursPerWorker?: number;
+  workPackageScheduleRevision?: number;
   subZones: Array<{
     zoneId: string;
     name: string;
@@ -142,6 +144,19 @@ const projectSchema = new Schema<ProjectDocument>(
       min: 1,
       max: 50,
       default: 50,
+    },
+    maxDailyHoursPerWorker: {
+      type: Number,
+      required: true,
+      min: 0.25,
+      max: 24,
+      default: 8,
+    },
+    workPackageScheduleRevision: {
+      type: Number,
+      required: true,
+      min: 0,
+      default: 0,
     },
     subZones: [
       {

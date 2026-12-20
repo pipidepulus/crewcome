@@ -44,6 +44,7 @@ export const projectConfigurationSchema = z.object({
     .refine((profileIds) => new Set(profileIds).size === profileIds.length),
   geofence: polygonSchema,
   gpsAccuracyThresholdMeters: z.number().int().min(1).max(50).default(50),
+  maxDailyHoursPerWorker: z.number().min(0.25).max(24).default(8),
   subZones: projectSubZonesSchema.default([]),
   laborRatesUsd: z
     .record(z.string(), z.number().positive())

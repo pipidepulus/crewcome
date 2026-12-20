@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   resolveProjectTimeZone: vi.fn(),
   projectFindOne: vi.fn(),
   projectFindOneAndUpdate: vi.fn(),
+  workPackageFind: vi.fn(),
   userProfileFindOne: vi.fn(),
   userProfileFind: vi.fn(),
   userProfileUpdateMany: vi.fn(),
@@ -36,6 +37,14 @@ vi.mock("../src/lib/models/project", () => ({
     findOne: mocks.projectFindOne,
     findOneAndUpdate: mocks.projectFindOneAndUpdate,
   },
+}));
+
+vi.mock("../src/lib/models/work-package", () => ({
+  WorkPackage: { find: mocks.workPackageFind },
+}));
+
+vi.mock("../src/lib/models/work-package", () => ({
+  WorkPackage: { find: mocks.workPackageFind },
 }));
 
 vi.mock("../src/lib/models/user-profile", () => ({
@@ -88,6 +97,7 @@ function currentProject() {
       ],
     },
     gpsAccuracyThresholdMeters: 50,
+    maxDailyHoursPerWorker: 8,
     subZones: [],
     laborRatesUsd: { general_laborer: 24 },
     laborRateHistory: [
@@ -172,6 +182,7 @@ describe("admin project settings route", () => {
       ),
     }));
     mocks.projectFindOne.mockReturnValue(sessionQuery(currentProject()));
+    mocks.workPackageFind.mockReturnValue(sessionQuery([]));
     mocks.userProfileFindOne.mockReturnValue(
       sessionQuery({ _id: supervisorId }),
     );
@@ -238,6 +249,7 @@ describe("admin project settings route", () => {
         code: "WH-02",
         supervisorId,
         assignedWorkerIds: [workerId],
+        maxDailyHoursPerWorker: 8,
         laborRatesUsd: {
           general_laborer: 28,
           concrete_finisher: 35,
@@ -272,6 +284,47 @@ describe("admin project settings route", () => {
       runValidators: true,
       session: expect.any(Object),
     });
+  });
+
+  it("rejects a daily limit that would overbook an existing package schedule", async () => {
+    mocks.userProfileFind.mockReturnValue(
+      sessionQuery([
+        {
+          _id: workerId,
+          trade: "general_laborer",
+        },
+      ]),
+    );
+    mocks.workPackageFind.mockReturnValue(
+      sessionQuery([
+        {
+          _id: "cccccccccccccccccccccccc",
+          name: "Foundation",
+          targetHours: 6,
+          primaryWorkerType: "general_laborer",
+          laborSchedule: [
+            {
+              workerId,
+              workDate: "2026-03-12",
+              plannedHours: 6,
+            },
+          ],
+        },
+      ]),
+    );
+
+    const response = await PATCH(
+      settingsRequest(settingsInput({ maxDailyHoursPerWorker: 4 })),
+      { params: Promise.resolve({ id: "project_1" }) },
+    );
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual(
+      expect.objectContaining({
+        error: expect.stringMatching(/daily capacity/i),
+      }),
+    );
+    expect(mocks.projectFindOneAndUpdate).not.toHaveBeenCalled();
   });
 
   it("persists the site address when saving project settings", async () => {

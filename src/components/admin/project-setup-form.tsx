@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
   ProjectGeofenceEditor,
@@ -10,12 +10,17 @@ import {
   WorkPackageManager,
   type AdminWorkPackage,
 } from "@/components/admin/work-package-manager";
+import { WorkPackageScheduleManager } from "@/components/admin/work-package-schedule-manager";
 import { buildJobsiteGeocodeQuery } from "@/lib/jobsite-address";
 import {
   CrewMemberForm,
   type CrewProfile,
 } from "@/components/admin/crew-member-form";
 import type { ProjectPolygon } from "@/lib/models/project";
+import {
+  getWorkPackageLaborPlanIssues,
+  type WorkPackageLaborPlanIssue,
+} from "@/lib/work-package-capacity";
 import {
   WORKER_TYPES,
   formatWorkerTypeLabel,
@@ -46,6 +51,7 @@ export interface ProjectSetupProject {
   gpsAccuracyThresholdMeters: number;
   subZones: ProjectGeofenceSubZone[];
   laborRatesUsd: Partial<Record<WorkerType, number>>;
+  maxDailyHoursPerWorker?: number;
   updatedAt: string;
 }
 
@@ -54,6 +60,7 @@ export type ProjectSetupStep =
   | "site"
   | "crew"
   | "packages"
+  | "schedule"
   | "review";
 
 const projectSetupSteps: Array<{
@@ -63,9 +70,32 @@ const projectSetupSteps: Array<{
   { id: "details", label: "Project details" },
   { id: "site", label: "Site map & zones" },
   { id: "crew", label: "Crew & rates" },
-  { id: "packages", label: "Work packages" },
+  { id: "packages", label: "Define work packages" },
+  { id: "schedule", label: "Crew schedule" },
   { id: "review", label: "Review" },
 ];
+
+function getSetupLaborPlanIssues(
+  workPackages: AdminWorkPackage[],
+  profiles: ProjectSetupProfile[],
+  assignedWorkerIds: string[],
+  maxDailyHoursPerWorker: number,
+): WorkPackageLaborPlanIssue[] {
+  return getWorkPackageLaborPlanIssues({
+    workPackages: workPackages.map((workPackage) => ({
+      id: workPackage.id,
+      name: workPackage.name,
+      targetHours: workPackage.targetHours,
+      primaryWorkerType: workPackage.primaryWorkerType,
+      laborSchedule: workPackage.laborSchedule ?? [],
+    })),
+    workers: profiles
+      .filter(({ role }) => role === "worker")
+      .map(({ id, trade, workerType }) => ({ id, trade, workerType })),
+    assignedWorkerIds,
+    maxDailyHoursPerWorker,
+  });
+}
 
 export function advanceProjectSetupToWorkPackages(
   projectId: string,
@@ -255,6 +285,9 @@ export function ProjectSetupForm({
   const [timeZone, setTimeZone] = useState(
     initialProject?.timeZone ?? "",
   );
+  const [maxDailyHoursPerWorker, setMaxDailyHoursPerWorker] = useState(
+    String(initialProject?.maxDailyHoursPerWorker ?? 8),
+  );
   const [referenceLocation, setReferenceLocation] =
     useState<JobsiteGeocodeLocation | null>(null);
   const [locating, setLocating] = useState(false);
@@ -266,6 +299,17 @@ export function ProjectSetupForm({
   const advanceAfterSaveRef = useRef(false);
   const [availableProfiles, setAvailableProfiles] =
     useState<ProjectSetupProfile[]>(teamProfiles);
+  const [scheduleIssues, setScheduleIssues] =
+    useState<WorkPackageLaborPlanIssue[]>(() =>
+      getSetupLaborPlanIssues(
+        initialWorkPackages,
+        teamProfiles,
+        initialProject?.assignedWorkerIds ?? [],
+        initialProject?.maxDailyHoursPerWorker ?? 8,
+      ),
+    );
+  const [hasUnsavedScheduleChanges, setHasUnsavedScheduleChanges] =
+    useState(false);
   const isEditing = initialProject !== undefined;
   const supervisors = availableProfiles.filter(
     ({ role }) => role === "supervisor",
@@ -275,6 +319,23 @@ export function ProjectSetupForm({
     ({ id }) => id === activeStep,
   );
   const previousStep = projectSetupSteps[activeStepIndex - 1]?.id;
+
+  useEffect(() => {
+    setScheduleIssues(
+      getSetupLaborPlanIssues(
+        initialWorkPackages,
+        availableProfiles,
+        assignedWorkerIds,
+        Number(maxDailyHoursPerWorker),
+      ),
+    );
+    setHasUnsavedScheduleChanges(false);
+  }, [
+    assignedWorkerIds,
+    availableProfiles,
+    initialWorkPackages,
+    maxDailyHoursPerWorker,
+  ]);
 
   function navigateToPreviousStep(step: ProjectSetupStep): void {
     const targetIndex = projectSetupSteps.findIndex(({ id }) => id === step);
@@ -331,6 +392,18 @@ export function ProjectSetupForm({
       advanceAfterSaveRef.current = true;
       form.requestSubmit();
     } else if (activeStep === "packages") {
+      setActiveStep("schedule");
+    } else if (activeStep === "schedule") {
+      if (hasUnsavedScheduleChanges) {
+        setErrorMessage("Save labor schedule changes before reviewing setup.");
+        return;
+      }
+      if (scheduleIssues.length > 0) {
+        setErrorMessage(
+          "Schedule every package's target labor hours and resolve crew capacity issues before reviewing setup.",
+        );
+        return;
+      }
       setActiveStep("review");
     } else if (initialProject) {
       router.push(`/admin/projects/${encodeURIComponent(initialProject.id)}`);
@@ -441,8 +514,19 @@ export function ProjectSetupForm({
 
     const formData = new FormData(event.currentTarget);
     const address = String(formData.get("address") ?? "").trim();
+    const dailyHoursLimit = Number(formData.get("maxDailyHoursPerWorker"));
     if (!address) {
       setErrorMessage("Enter a site address before saving the project.");
+      return;
+    }
+    if (
+      !Number.isFinite(dailyHoursLimit) ||
+      dailyHoursLimit < 0.25 ||
+      dailyHoursLimit > 24
+    ) {
+      setErrorMessage(
+        "Daily hours per worker must be between 0.25 and 24.",
+      );
       return;
     }
 
@@ -500,6 +584,7 @@ export function ProjectSetupForm({
         geofence,
         gpsAccuracyThresholdMeters:
           initialProject?.gpsAccuracyThresholdMeters ?? 50,
+        maxDailyHoursPerWorker: dailyHoursLimit,
         subZones,
         laborRatesUsd,
       };
@@ -609,12 +694,12 @@ export function ProjectSetupForm({
         </h2>
         <p className="max-w-2xl text-sm text-muted-foreground">
           Complete each step in order to configure the jobsite, map, crew,
-          rates, and work packages.
+          rates, work definitions, and the daily crew schedule.
         </p>
       </header>
 
       <nav aria-label="Project setup progress">
-        <ol className="grid gap-2 sm:grid-cols-5">
+        <ol className="grid gap-2 sm:grid-cols-6">
           {projectSetupSteps.map(({ id, label }, index) => {
             const isCurrent = id === activeStep;
             const isAvailable =
@@ -894,6 +979,26 @@ export function ProjectSetupForm({
               </label>
             ))}
           </div>
+          <label className="block space-y-1.5 text-xs font-medium">
+            Maximum daily hours per worker
+            <input
+              name="maxDailyHoursPerWorker"
+              type="number"
+              min="0.25"
+              max="24"
+              step="0.25"
+              required
+              value={maxDailyHoursPerWorker}
+              onChange={(event) =>
+                setMaxDailyHoursPerWorker(event.target.value)
+              }
+              className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm tabular-nums"
+            />
+            <span className="block font-normal text-muted-foreground">
+              Applies to each worker's total plan across all packages on one
+              calendar date. Default: 8 hours.
+            </span>
+          </label>
         </fieldset>
       </section>
 
@@ -980,6 +1085,14 @@ export function ProjectSetupForm({
               {initialWorkPackages.length}
             </dd>
           </div>
+          <div className="rounded-md border border-border p-3">
+            <dt className="text-xs font-medium text-muted-foreground">
+              Maximum daily hours per worker
+            </dt>
+            <dd className="mt-1 text-sm font-semibold tabular-nums">
+              {Number(maxDailyHoursPerWorker).toFixed(2)}
+            </dd>
+          </div>
         </dl>
       </section>
 
@@ -1036,6 +1149,15 @@ export function ProjectSetupForm({
               onClick={handleContinue}
               className="inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
             >
+              Continue to crew schedule
+            </button>
+          ) : null}
+          {activeStep === "schedule" ? (
+            <button
+              type="button"
+              onClick={handleContinue}
+              className="inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+            >
               Review setup
             </button>
           ) : null}
@@ -1058,6 +1180,34 @@ export function ProjectSetupForm({
             projectId={initialProject.id}
             workPackages={initialWorkPackages}
             subZones={subZones.map(({ zoneId, name }) => ({ zoneId, name }))}
+          />
+        </div>
+      ) : null}
+
+      {activeStep === "schedule" && initialProject ? (
+        <div data-setup-step="schedule">
+          <WorkPackageScheduleManager
+            key={initialWorkPackages
+              .map(({ id, updatedAt }) => `${id}:${updatedAt}`)
+              .join("|")}
+            projectId={initialProject.id}
+            workPackages={initialWorkPackages}
+            workers={availableProfiles
+              .filter(({ role }) => role === "worker")
+              .map(({ id, name, email, trade, workerType, isActive }) => ({
+                id,
+                name,
+                email,
+                trade,
+                workerType,
+                isActive,
+              }))}
+            assignedWorkerIds={assignedWorkerIds}
+            maxDailyHoursPerWorker={Number(maxDailyHoursPerWorker)}
+            onScheduleStateChange={(issues, dirty) => {
+              setScheduleIssues(issues);
+              setHasUnsavedScheduleChanges(dirty);
+            }}
           />
         </div>
       ) : null}

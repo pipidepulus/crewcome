@@ -114,6 +114,8 @@ export interface Project {
   assignedWorkerIds: string[];
   geofence: GeoJSONPolygon;          // Turf.js validation; no 2dsphere index is currently defined
   gpsAccuracyThresholdMeters: number; // Default: 50; may be stricter, never higher
+  maxDailyHoursPerWorker?: number;    // Defaults to 8; configurable from 0.25 to 24.
+  workPackageScheduleRevision?: number; // Advances to serialize concurrent package schedule writes.
   subZones: ProjectSubZone[];
   laborRatesUsd: Partial<Record<WorkerType, number>>; // Direct USD/LH per worker type
   laborRateHistory: ProjectLaborRateEntry[];
@@ -130,10 +132,17 @@ export interface WorkPackage {
   name: string;
   unit: PackageUnit;                 // Never mix unlike units across packages
   plannedQuantity: number;
-  targetLH: number;
+  targetHours: number;               // Total person-hours, not elapsed duration
   primaryWorkerType?: WorkerType; // Required for new packages; absent legacy values make planned cost unavailable.
   subZoneId?: string;                // Links package to a GeoJSON sub-zone on map
-  activityWindow?: { startDate: string; endDate: string }; // Reference only; not schedule baseline
+  laborSchedule: WorkPackageLaborAssignment[];
+  activityWindow?: { startDate: string; endDate: string }; // Reference only; never creates worker assignments
+}
+
+export interface WorkPackageLaborAssignment {
+  workerId: string;                  // Must be assigned to the project and match the package's worker type
+  workDate: string;                  // Explicit calendar date in YYYY-MM-DD format
+  plannedHours: number;              // Planned person-hours for this worker and date
 }
 
 // 6. AttendanceRecord (current daily aggregate)

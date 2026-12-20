@@ -5,8 +5,14 @@ const mocks = vi.hoisted(() => ({
   connectMongo: vi.fn(),
   workPackageCreate: vi.fn(),
   workPackageFindOne: vi.fn(),
+  workPackageFind: vi.fn(),
   workPackageFindOneAndUpdate: vi.fn(),
   projectFindOne: vi.fn(),
+  projectUpdateOne: vi.fn(),
+  userProfileFind: vi.fn(),
+  startSession: vi.fn(),
+  withTransaction: vi.fn(),
+  endSession: vi.fn(),
   repository: {},
 }));
 
@@ -25,14 +31,33 @@ vi.mock("../src/lib/connect-mongodb", () => ({
 vi.mock("../src/lib/models/work-package", () => ({
   WorkPackage: {
     create: mocks.workPackageCreate,
+    find: mocks.workPackageFind,
     findOne: mocks.workPackageFindOne,
     findOneAndUpdate: mocks.workPackageFindOneAndUpdate,
   },
 }));
 
 vi.mock("../src/lib/models/project", () => ({
-  Project: { findOne: mocks.projectFindOne },
+  Project: {
+    findOne: mocks.projectFindOne,
+    updateOne: mocks.projectUpdateOne,
+  },
 }));
+
+vi.mock("../src/lib/models/user-profile", () => ({
+  UserProfile: { find: mocks.userProfileFind },
+}));
+
+vi.mock("mongoose", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("mongoose")>();
+  return {
+    ...actual,
+    default: {
+      ...actual.default,
+      startSession: mocks.startSession,
+    },
+  };
+});
 
 import { POST } from "../src/app/api/admin/projects/[id]/work-packages/route";
 import { PATCH } from "../src/app/api/admin/projects/[id]/work-packages/[packageId]/route";
@@ -57,6 +82,13 @@ function requestWithJson(method: string, value: unknown): Request {
   });
 }
 
+function sessionQuery(value: unknown) {
+  return {
+    session: vi.fn().mockReturnThis(),
+    lean: vi.fn().mockResolvedValue(value),
+  };
+}
+
 describe("admin project work package routes", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -67,27 +99,44 @@ describe("admin project work package routes", () => {
       role: "admin",
     });
     mocks.connectMongo.mockResolvedValue(undefined);
+    mocks.withTransaction.mockImplementation((callback) => callback());
+    mocks.startSession.mockResolvedValue({
+      withTransaction: mocks.withTransaction,
+      endSession: mocks.endSession,
+    });
     mocks.workPackageCreate.mockResolvedValue({
       _id: packageId,
       projectId: "project_1",
       ...packageInput,
     });
-    mocks.workPackageFindOne.mockReturnValue({
-      lean: vi.fn().mockResolvedValue({
+    mocks.projectFindOne.mockReturnValue(
+      sessionQuery({
+        _id: "project_1",
+        companyId: "company_1",
+        assignedWorkerIds: [],
+        subZones: [],
+        maxDailyHoursPerWorker: 8,
+      }),
+    );
+    mocks.projectUpdateOne.mockResolvedValue({ matchedCount: 1 });
+    mocks.workPackageFind.mockReturnValue(sessionQuery([]));
+    mocks.userProfileFind.mockReturnValue(sessionQuery([]));
+    mocks.workPackageFindOne.mockReturnValue(
+      sessionQuery({
         _id: packageId,
         projectId: "project_1",
         primaryWorkerType: "general_laborer",
         updatedAt: new Date(packageUpdatedAt),
       }),
-    });
-    mocks.workPackageFindOneAndUpdate.mockReturnValue({
-      lean: vi.fn().mockResolvedValue({
+    );
+    mocks.workPackageFindOneAndUpdate.mockReturnValue(
+      sessionQuery({
         _id: packageId,
         projectId: "project_1",
         ...packageInput,
         name: "Foundation East",
       }),
-    });
+    );
   });
 
   it("creates a project-scoped package with server-owned project identity", async () => {
@@ -162,7 +211,11 @@ describe("admin project work package routes", () => {
           activityWindowEnd: new Date("2026-03-31T00:00:00.000Z"),
         }),
       }),
-      { new: true, runValidators: true },
+      {
+        new: true,
+        runValidators: true,
+        session: expect.any(Object),
+      },
     );
     const [, update] = mocks.workPackageFindOneAndUpdate.mock.calls[0];
     expect(update.$set).not.toHaveProperty("projectId");
@@ -187,9 +240,7 @@ describe("admin project work package routes", () => {
   });
 
   it("does not mutate packages from another project", async () => {
-    mocks.workPackageFindOne.mockReturnValue({
-      lean: vi.fn().mockResolvedValue(null),
-    });
+    mocks.workPackageFindOne.mockReturnValue(sessionQuery(null));
 
     const response = await PATCH(
       requestWithJson("PATCH", {
