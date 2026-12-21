@@ -8,7 +8,7 @@ vi.mock("@clerk/nextjs", () => ({
 
 import {
   SessionControls,
-  signOutToHome,
+  signOutToPublicEntry,
 } from "../src/components/auth/session-controls";
 
 describe("session controls", () => {
@@ -31,11 +31,15 @@ describe("session controls", () => {
     expect(markup).toContain("Log out");
   });
 
-  it("signs out to the public home page", async () => {
+  it.each([
+    ["Admin", "/"],
+    ["Supervisor", "/sign-in"],
+    ["Worker", "/sign-in"],
+  ] as const)("signs out %s to its public entry page", async (role, redirectUrl) => {
     const signOut = vi.fn().mockResolvedValue(undefined);
 
-    await signOutToHome(signOut);
+    await signOutToPublicEntry(signOut, role);
 
-    expect(signOut).toHaveBeenCalledWith({ redirectUrl: "/" });
+    expect(signOut).toHaveBeenCalledWith({ redirectUrl });
   });
 });

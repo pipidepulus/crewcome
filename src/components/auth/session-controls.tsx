@@ -13,10 +13,11 @@ export interface SessionIdentity {
   trade?: WorkerType;
 }
 
-export async function signOutToHome(
+export async function signOutToPublicEntry(
   signOut: (options: { redirectUrl: string }) => Promise<unknown>,
+  role: SessionRoleLabel,
 ): Promise<void> {
-  await signOut({ redirectUrl: "/" });
+  await signOut({ redirectUrl: role === "Admin" ? "/" : "/sign-in" });
 }
 
 export function SessionControls({
@@ -35,7 +36,7 @@ export function SessionControls({
     setErrorMessage(null);
     setIsSigningOut(true);
     try {
-      await signOutToHome(signOut);
+      await signOutToPublicEntry(signOut, identity.role);
     } catch {
       setErrorMessage("Unable to log out. Please try again.");
     } finally {
