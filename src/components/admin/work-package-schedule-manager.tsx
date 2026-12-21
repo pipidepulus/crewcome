@@ -465,7 +465,7 @@ export function WorkPackageScheduleManager({
           Daily labor schedule
         </h2>
         <p className="max-w-3xl text-sm text-muted-foreground">
-          Schedule each package's target labor hours by assigned worker and
+          Schedule each package&apos;s target labor hours by assigned worker and
           calendar date. A worker can be planned for up to{" "}
           {formatHours(maxDailyHoursPerWorker)} hours per day across all packages.
         </p>

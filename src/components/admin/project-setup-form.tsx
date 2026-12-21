@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
   ProjectGeofenceEditor,
@@ -330,17 +330,16 @@ export function ProjectSetupForm({
     );
   const [hasUnsavedScheduleChanges, setHasUnsavedScheduleChanges] =
     useState(false);
-  const isEditing = initialProject !== undefined;
-  const supervisors = availableProfiles.filter(
-    ({ role }) => role === "supervisor",
-  );
-  const workers = availableProfiles.filter(({ role }) => role === "worker");
-  const activeStepIndex = projectSetupSteps.findIndex(
-    ({ id }) => id === activeStep,
-  );
-  const previousStep = projectSetupSteps[activeStepIndex - 1]?.id;
-
-  useEffect(() => {
+  const scheduleValidationKey = JSON.stringify({
+    initialWorkPackages,
+    availableProfiles,
+    assignedWorkerIds,
+    maxDailyHoursPerWorker,
+  });
+  const [previousScheduleValidationKey, setPreviousScheduleValidationKey] =
+    useState(scheduleValidationKey);
+  if (previousScheduleValidationKey !== scheduleValidationKey) {
+    setPreviousScheduleValidationKey(scheduleValidationKey);
     setScheduleIssues(
       getSetupLaborPlanIssues(
         initialWorkPackages,
@@ -350,12 +349,16 @@ export function ProjectSetupForm({
       ),
     );
     setHasUnsavedScheduleChanges(false);
-  }, [
-    assignedWorkerIds,
-    availableProfiles,
-    initialWorkPackages,
-    maxDailyHoursPerWorker,
-  ]);
+  }
+  const isEditing = initialProject !== undefined;
+  const supervisors = availableProfiles.filter(
+    ({ role }) => role === "supervisor",
+  );
+  const workers = availableProfiles.filter(({ role }) => role === "worker");
+  const activeStepIndex = projectSetupSteps.findIndex(
+    ({ id }) => id === activeStep,
+  );
+  const previousStep = projectSetupSteps[activeStepIndex - 1]?.id;
 
   function navigateToPreviousStep(step: ProjectSetupStep): void {
     const targetIndex = projectSetupSteps.findIndex(({ id }) => id === step);
@@ -1046,7 +1049,7 @@ export function ProjectSetupForm({
               className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm tabular-nums"
             />
             <span className="block font-normal text-muted-foreground">
-              Applies to each worker's total plan across all packages on one
+              Applies to each worker&apos;s total plan across all packages on one
               calendar date. Default: 8 hours.
             </span>
           </label>
@@ -1240,9 +1243,7 @@ export function ProjectSetupForm({
       {activeStep === "schedule" && initialProject ? (
         <div data-setup-step="schedule">
           <WorkPackageScheduleManager
-            key={initialWorkPackages
-              .map(({ id, updatedAt }) => `${id}:${updatedAt}`)
-              .join("|")}
+            key={scheduleValidationKey}
             projectId={initialProject.id}
             workPackages={initialWorkPackages}
             workers={availableProfiles
