@@ -27,6 +27,7 @@ vi.mock("../src/components/admin/project-geofence-editor", () => ({
 
 import {
   advanceProjectSetupToWorkPackages,
+  finishProjectSetupRequest,
   ProjectSetupForm,
   readApiError,
 } from "../src/components/admin/project-setup-form";
@@ -104,6 +105,44 @@ describe("project setup form", () => {
     expect(setStep).toHaveBeenCalledWith("packages");
     expect(push).toHaveBeenCalledWith(
       "/admin/projects/project_1/settings?step=packages",
+    );
+  });
+
+  it("requests project activation after setup completion", async () => {
+    const request: typeof fetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({ project: { id: "project_1", status: "active" } }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    await finishProjectSetupRequest("project_1", request);
+
+    expect(request).toHaveBeenCalledWith(
+      "/api/admin/projects/project_1/status",
+      {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "finishSetup" }),
+      },
+    );
+  });
+
+  it("surfaces API errors when setup activation is rejected", async () => {
+    const request: typeof fetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error:
+            "The saved work-package schedule is incomplete or invalid. Review it before finishing setup.",
+        }),
+        { status: 409, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    await expect(
+      finishProjectSetupRequest("project_1", request),
+    ).rejects.toThrow(
+      "The saved work-package schedule is incomplete or invalid. Review it before finishing setup.",
     );
   });
 
@@ -254,6 +293,9 @@ describe("project setup form", () => {
     );
 
     expect(markup).toContain('aria-label="Project setup progress"');
+    expect(markup).toContain(
+      "Finishing setup activates a project that is still in Planning after its saved work-package schedule passes validation.",
+    );
     expect(markup.indexOf("Project details")).toBeLessThan(
       markup.indexOf("Site map &amp; zones"),
     );

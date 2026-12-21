@@ -227,6 +227,26 @@ export function readApiError(
   return null;
 }
 
+export async function finishProjectSetupRequest(
+  projectId: string,
+  request: typeof fetch = fetch,
+): Promise<void> {
+  const response = await request(
+    `/api/admin/projects/${encodeURIComponent(projectId)}/status`,
+    {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "finishSetup" }),
+    },
+  );
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    throw new Error(
+      readApiError(payload, true) ?? "Unable to finish project setup.",
+    );
+  }
+}
+
 function readUpdatedAt(payload: unknown): string | null {
   if (
     typeof payload === "object" &&
@@ -405,8 +425,39 @@ export function ProjectSetupForm({
         return;
       }
       setActiveStep("review");
-    } else if (initialProject) {
+    }
+  }
+
+  async function handleFinishSetup(): Promise<void> {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    if (!initialProject) {
+      setErrorMessage("Save the project before finishing setup.");
+      return;
+    }
+    if (hasUnsavedScheduleChanges) {
+      setErrorMessage("Save labor schedule changes before finishing setup.");
+      return;
+    }
+    if (scheduleIssues.length > 0) {
+      setErrorMessage(
+        "Schedule every package's target labor hours and resolve crew capacity issues before finishing setup.",
+      );
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await finishProjectSetupRequest(initialProject.id);
       router.push(`/admin/projects/${encodeURIComponent(initialProject.id)}`);
+    } catch (cause) {
+      setErrorMessage(
+        cause instanceof Error
+          ? cause.message
+          : "Unable to finish project setup. Please try again.",
+      );
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -1034,7 +1085,8 @@ export function ProjectSetupForm({
         <div className="space-y-1">
           <h3 className="text-lg font-semibold">Review and finish</h3>
           <p className="text-sm text-muted-foreground">
-            Confirm the saved project setup before returning to its overview.
+            Finishing setup activates a project that is still in Planning after
+            its saved work-package schedule passes validation.
           </p>
         </div>
         <dl className="grid gap-3 sm:grid-cols-2">
@@ -1164,10 +1216,11 @@ export function ProjectSetupForm({
           {activeStep === "review" ? (
             <button
               type="button"
-              onClick={handleContinue}
-              className="inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+              onClick={handleFinishSetup}
+              disabled={submitting}
+              className="inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Finish setup
+              {submitting ? "Finishing setup…" : "Finish setup"}
             </button>
           ) : null}
         </div>

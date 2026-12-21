@@ -25,6 +25,8 @@ vi.mock("../src/lib/connect-mongodb", () => ({
 }));
 
 import { PATCH as updateWorkPackage } from "../src/app/api/admin/projects/[id]/work-packages/[packageId]/route";
+import { POST as createWorkPackage } from "../src/app/api/admin/projects/[id]/work-packages/route";
+import { PATCH as finishProjectSetup } from "../src/app/api/admin/projects/[id]/status/route";
 import { Project } from "../src/lib/models/project";
 import { UserProfile } from "../src/lib/models/user-profile";
 import { WorkPackage } from "../src/lib/models/work-package";
@@ -70,9 +72,13 @@ if (mongoTestUri) {
   }
 }
 
-function requestWithJson(url: string, body: unknown): Request {
+function requestWithJson(
+  url: string,
+  body: unknown,
+  method = "PATCH",
+): Request {
   return new Request(url, {
-    method: "PATCH",
+    method,
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
@@ -223,6 +229,99 @@ describe.skipIf(!mongoTestUri)(
 
       const savedProject = await Project.findById(projectId).lean();
       expect(savedProject?.workPackageScheduleRevision).toBe(1);
+    });
+
+    it("increments the project schedule revision when creating a package", async () => {
+      const response = await createWorkPackage(
+        requestWithJson(
+          `http://localhost/api/admin/projects/${projectId}/work-packages`,
+          {
+            name: "Site cleanup",
+            unit: "EA",
+            plannedQuantity: 1,
+            targetHours: 4,
+            primaryWorkerType: "general_laborer",
+            activityWindowStart: "2026-03-01",
+            activityWindowEnd: "2026-03-31",
+          },
+          "POST",
+        ),
+        { params: Promise.resolve({ id: projectId }) },
+      );
+
+      expect(response.status).toBe(201);
+      expect(
+        await WorkPackage.findOne({
+          projectId,
+          name: "Site cleanup",
+        }).lean(),
+      ).toMatchObject({
+        projectId,
+        name: "Site cleanup",
+        targetHours: 4,
+      });
+      const savedProject = await Project.findById(projectId).lean();
+      expect(savedProject?.workPackageScheduleRevision).toBe(1);
+    });
+
+    it("activates a planning project only after its packages have valid schedules", async () => {
+      const finishResponse = () =>
+        finishProjectSetup(
+          requestWithJson(
+            `http://localhost/api/admin/projects/${projectId}/status`,
+            { action: "finishSetup" },
+          ),
+          { params: Promise.resolve({ id: projectId }) },
+        );
+
+      const incompleteResponse = await finishResponse();
+      expect(incompleteResponse.status).toBe(409);
+      expect((await Project.findById(projectId).lean())?.status).toBe(
+        "planning",
+      );
+
+      for (const [index, workPackage] of packages.entries()) {
+        const response = await updateWorkPackage(
+          requestWithJson(
+            `http://localhost/api/admin/projects/${projectId}/work-packages/${workPackage._id}`,
+            {
+              name: workPackage.name,
+              unit: workPackage.unit,
+              plannedQuantity: workPackage.plannedQuantity,
+              targetHours: workPackage.targetHours,
+              primaryWorkerType: workPackage.primaryWorkerType,
+              activityWindowStart: "2026-03-01",
+              activityWindowEnd: "2026-03-31",
+              laborSchedule: [
+                {
+                  workerId,
+                  workDate: index === 0 ? workDate : "2026-03-11",
+                  plannedHours: workPackage.targetHours,
+                },
+              ],
+              expectedUpdatedAt: workPackage.updatedAt.toISOString(),
+            },
+          ),
+          {
+            params: Promise.resolve({
+              id: projectId,
+              packageId: workPackage._id.toString(),
+            }),
+          },
+        );
+        expect(response.status).toBe(200);
+      }
+
+      const activeResponse = await finishResponse();
+      expect(activeResponse.status).toBe(200);
+      expect(await activeResponse.json()).toMatchObject({
+        project: { id: projectId, status: "active" },
+      });
+      const savedProject = await Project.findById(projectId).lean();
+      expect(savedProject).toMatchObject({
+        status: "active",
+        workPackageScheduleRevision: 2,
+      });
     });
   },
 );

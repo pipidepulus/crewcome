@@ -104,11 +104,11 @@ describe("admin project work package routes", () => {
       withTransaction: mocks.withTransaction,
       endSession: mocks.endSession,
     });
-    mocks.workPackageCreate.mockResolvedValue({
+    mocks.workPackageCreate.mockResolvedValue([{
       _id: packageId,
       projectId: "project_1",
       ...packageInput,
-    });
+    }]);
     mocks.projectFindOne.mockReturnValue(
       sessionQuery({
         _id: "project_1",
@@ -149,25 +149,42 @@ describe("admin project work package routes", () => {
     );
 
     expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({
+      _id: packageId,
+      projectId: "project_1",
+    });
     expect(mocks.requireProjectAccess).toHaveBeenCalledWith(
       "project_1",
       ["admin"],
       mocks.repository,
     );
-    expect(mocks.workPackageCreate).toHaveBeenCalledWith({
-      ...packageInput,
-      projectId: "project_1",
-      activityWindowStart: new Date("2026-03-01T00:00:00.000Z"),
-      activityWindowEnd: new Date("2026-03-31T00:00:00.000Z"),
-    });
+    expect(mocks.workPackageCreate).toHaveBeenCalledWith(
+      [
+        {
+          ...packageInput,
+          projectId: "project_1",
+          activityWindowStart: new Date("2026-03-01T00:00:00.000Z"),
+          activityWindowEnd: new Date("2026-03-31T00:00:00.000Z"),
+        },
+      ],
+      { session: expect.any(Object) },
+    );
+    expect(mocks.projectUpdateOne).toHaveBeenCalledWith(
+      {
+        _id: "project_1",
+        companyId: "company_1",
+      },
+      { $inc: { workPackageScheduleRevision: 1 } },
+      { session: expect.any(Object), timestamps: false },
+    );
   });
 
   it("rejects a sub-zone not belonging to the authorized project", async () => {
-    mocks.projectFindOne.mockReturnValue({
-      lean: vi.fn().mockResolvedValue({
+    mocks.projectFindOne.mockReturnValue(
+      sessionQuery({
         subZones: [{ zoneId: "zone_a" }],
       }),
-    });
+    );
 
     const response = await POST(
       requestWithJson("POST", { ...packageInput, subZoneId: "zone_other" }),
@@ -176,6 +193,7 @@ describe("admin project work package routes", () => {
 
     expect(response.status).toBe(400);
     expect(mocks.workPackageCreate).not.toHaveBeenCalled();
+    expect(mocks.projectUpdateOne).not.toHaveBeenCalled();
   });
 
   it("updates only a package found within the authorized project", async () => {
